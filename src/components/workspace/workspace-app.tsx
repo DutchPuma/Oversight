@@ -44,6 +44,8 @@ export function WorkspaceApp() {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<"all" | ProjectKind>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedIdRef = useRef<string | null>(null);
+  const loadSeq = useRef(0);
   const [whyDraft, setWhyDraft] = useState("");
   const [statusDraft, setStatusDraft] = useState<ProjectStatus>("active");
   const [saving, setSaving] = useState(false);
@@ -54,46 +56,35 @@ export function WorkspaceApp() {
   const [homeBusy, setHomeBusy] = useState<string | null>(null);
   const [homeError, setHomeError] = useState<string | null>(null);
 
-  async function loadWorkspace(preferId?: string | null) {
+  async function loadWorkspace() {
+    const seq = ++loadSeq.current;
     const res = await fetch("/api/workspace");
     if (!res.ok) throw new Error("Oversight could not load the project map.");
     const payload = (await res.json()) as WorkspacePayload;
     const browser = await scanBrowserLibrary().catch(() => ({ locations: [], projects: [], loose: [] }));
+    if (seq !== loadSeq.current) return;
     const merged = mergeBrowser(payload, browser);
     setData(merged);
     setError(null);
-    const keep = preferId ?? selectedId;
+    const keep = selectedIdRef.current;
     const current = merged.projects.find((project) => project.id === keep) ?? merged.projects[0] ?? null;
-    setSelectedId(current?.id ?? null);
-    if (current && current.id !== selectedId) {
-      setWhyDraft(current.whyHere);
-      setStatusDraft(current.status);
+    const nextId = current?.id ?? null;
+    if (nextId !== keep) {
+      selectedIdRef.current = nextId;
+      setSelectedId(nextId);
+      if (current) {
+        setWhyDraft(current.whyHere);
+        setStatusDraft(current.status);
+      }
     }
   }
 
   useEffect(() => {
     let alive = true;
-    fetch("/api/workspace")
-      .then(async (res) => {
-        if (!res.ok) throw new Error("Oversight could not load the project map.");
-        return (await res.json()) as WorkspacePayload;
-      })
-      .then(async (payload) => {
-        const browser = await scanBrowserLibrary().catch(() => ({ locations: [], projects: [], loose: [] }));
-        if (!alive) return;
-        const merged = mergeBrowser(payload, browser);
-        setData(merged);
-        const first = merged.projects[0];
-        setSelectedId(first?.id ?? null);
-        if (first) {
-          setWhyDraft(first.whyHere);
-          setStatusDraft(first.status);
-        }
-      })
-      .catch((err: unknown) => {
-        if (!alive) return;
-        setError(err instanceof Error ? err.message : "Oversight could not load.");
-      });
+    void loadWorkspace().catch((err: unknown) => {
+      if (!alive) return;
+      setError(err instanceof Error ? err.message : "Oversight could not load.");
+    });
     return () => {
       alive = false;
     };
@@ -104,7 +95,7 @@ export function WorkspaceApp() {
   useEffect(() => {
     refreshRef.current = () => {
       if (document.visibilityState !== "visible") return;
-      void loadWorkspace(selectedId).catch(() => undefined);
+      void loadWorkspace().catch(() => undefined);
     };
   });
 
@@ -124,6 +115,7 @@ export function WorkspaceApp() {
   const fresh = data ? freshCounts(data.projects) : { today: 0, week: 0 };
 
   function selectProject(project: Project) {
+    selectedIdRef.current = project.id;
     setSelectedId(project.id);
     setWhyDraft(project.whyHere);
     setStatusDraft(project.status);
@@ -148,7 +140,10 @@ export function WorkspaceApp() {
     if (nextVisible.some((project) => project.id === selectedId)) return;
     const first = nextVisible[0];
     if (first) selectProject(first);
-    else setSelectedId(null);
+    else {
+      selectedIdRef.current = null;
+      setSelectedId(null);
+    }
   }
 
   const visible = useMemo(() => {
@@ -273,7 +268,7 @@ export function WorkspaceApp() {
   }
 
   return (
-    <main className="deck-shell relative min-h-screen overflow-x-hidden text-white">
+    <main className="deck-shell relative min-h-screen overflow-x-hidden text-white lg:h-dvh lg:overflow-hidden">
       <header className="relative z-10 flex flex-col gap-3 p-4 md:flex-row md:items-start md:justify-between md:p-5 lg:pointer-events-none">
         <div className="deck-hud pointer-events-auto rounded-2xl px-4 py-3">
           <p className="text-[11px] uppercase tracking-[0.45em] text-cyan-300">Oversight</p>
@@ -326,7 +321,7 @@ export function WorkspaceApp() {
       </nav>
 
         {kind === "loose" ? null : (
-        <div className="relative z-0 mx-4 h-[52vh] overflow-hidden rounded-2xl border border-white/10 lg:absolute lg:inset-y-0 lg:left-0 lg:right-[420px] lg:mx-0 lg:h-auto lg:rounded-none lg:border-0">
+        <div className="relative z-0 mx-4 h-[46vh] overflow-hidden rounded-2xl border border-white/10 lg:absolute lg:inset-y-0 lg:left-0 lg:right-[420px] lg:mx-0 lg:h-auto lg:rounded-none lg:border-0">
           <SpatialRoom projects={visible} selectedId={selectedId} rootPaths={data.rootPaths} onSelect={(id) => {
             const project = visible.find((item) => item.id === id);
             if (project) selectProject(project);
@@ -413,7 +408,7 @@ export function WorkspaceApp() {
         locations={data.locations}
         serverScan={data.serverScan}
         onChanged={async () => {
-          await loadWorkspace(selectedId);
+          await loadWorkspace();
         }}
       />
     </main>

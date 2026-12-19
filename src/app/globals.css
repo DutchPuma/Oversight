@@ -214,10 +214,23 @@
 
 .spatial-label-hover em,
 .spatial-label-active em {
-  display: block;
+  display: none;
 }
 
 @media (max-width: 700px) {
+  .spatial-label {
+    min-width: 0;
+    padding: 2px 6px;
+  }
+
+  .spatial-label span {
+    display: none;
+  }
+
+  .spatial-label strong {
+    font-size: 11px;
+  }
+
   .spatial-label em {
     display: none !important;
   }

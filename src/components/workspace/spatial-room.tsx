@@ -156,11 +156,13 @@ export function SpatialRoom({
         const row = Math.floor(index / columns);
         const column = index % columns;
         const rowCount = Math.min(columns, count - row * columns);
-        const gap = narrow ? 2.35 : 2.55;
+        const gap = narrow ? 2.05 : 2.28;
         const recency = recencyOf(project.updated);
         const depth = recency === "today" ? -0.2 : recency === "week" ? -0.55 : -0.9;
         const group = new THREE.Group();
-        group.position.set((column - (rowCount - 1) / 2) * gap, 2.85 - row * (narrow ? 1.2 : 1.28), depth);
+        const base = narrow ? 0.72 : 1;
+        group.scale.setScalar(base);
+        group.position.set((column - (rowCount - 1) / 2) * gap, (narrow ? 4.35 : 2.46) - row * (narrow ? 0.8 : 1.02), depth);
         group.userData.id = project.id;
 
         const color = project.availability === "offline" ? "#8aa0b8" : KIND_COLOR[project.kind];
@@ -170,7 +172,7 @@ export function SpatialRoom({
         const texture = new THREE.CanvasTexture(canvas);
         texture.colorSpace = THREE.SRGBColorSpace;
         texture.anisotropy = 4;
-        drawPlate(canvas, project, 0, false, null);
+        drawPlate(canvas, project, 0, false, null, narrow);
 
         const side = new THREE.MeshStandardMaterial({
           color,
@@ -222,7 +224,7 @@ export function SpatialRoom({
           onSelectRef.current(project.id);
         });
         const label = new CSS2DObject(labelEl);
-        label.position.set(0, 0.72, 0);
+        label.position.set(0, narrow ? -0.72 : 0.52, 0);
         group.add(label);
 
         scene.add(group);
@@ -288,8 +290,8 @@ export function SpatialRoom({
         const dx = event.clientX - lastX;
         const dy = event.clientY - lastY;
         if (Math.hypot(dx, dy) > 4) dragged = true;
-        orbitX = THREE.MathUtils.clamp(orbitX + dx * 0.004, -0.7, 0.7);
-        orbitY = THREE.MathUtils.clamp(orbitY + dy * 0.003, -0.35, 0.45);
+        orbitX = THREE.MathUtils.clamp(orbitX + dx * 0.004, -0.34, 0.34);
+        orbitY = THREE.MathUtils.clamp(orbitY + dy * 0.003, -0.1, 0.08);
         lastX = event.clientX;
         lastY = event.clientY;
         return;
@@ -306,7 +308,7 @@ export function SpatialRoom({
     };
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
-      zoom = THREE.MathUtils.clamp(zoom + event.deltaY * 0.0012, 0.72, 1.45);
+      zoom = THREE.MathUtils.clamp(zoom + event.deltaY * 0.0012, 0.92, 1.35);
     };
     renderer.domElement.addEventListener("pointerdown", onPointerDown);
     renderer.domElement.addEventListener("pointermove", onPointerMove);
@@ -334,12 +336,14 @@ export function SpatialRoom({
         const isSelected = slot.id === selectedRef.current;
         const isHovered = slot.id === hoveredId;
         const lift = isSelected
-          ? new THREE.Vector3(0, narrow ? 0.7 : 0.85, narrow ? 0.45 : 0.7)
+          ? slot.target.clone().add(new THREE.Vector3(0, narrow ? 0.06 : 0.08, narrow ? 0.22 : 0.32))
           : slot.target;
         const bob = isSelected ? Math.sin(time * 0.8) * 0.018 : Math.sin(time * 0.45 + slot.target.x) * 0.012;
         slot.group.position.lerp(lift.clone().add(new THREE.Vector3(0, bob, 0)), 0.06);
-        const selectedScale = isSelected ? (mountEl.clientWidth < 700 ? 1.02 : 1.14) : isHovered ? 1.04 : 1;
-        slot.group.scale.lerp(new THREE.Vector3(selectedScale, selectedScale, 1), 0.08);
+        const base = narrow ? 0.72 : 1;
+        const selectedScale = isSelected ? (narrow ? 1.04 : 1.06) : isHovered ? 1.03 : 1;
+        const nextScale = base * selectedScale;
+        slot.group.scale.lerp(new THREE.Vector3(nextScale, nextScale, 1), 0.08);
         slot.group.lookAt(camera.position.x, slot.group.position.y, camera.position.z);
         const body = slot.group.children[0];
         if (body instanceof THREE.Mesh && Array.isArray(body.material)) {
@@ -353,18 +357,18 @@ export function SpatialRoom({
           slot.halo.material.opacity = isSelected ? 0.2 : isHovered ? 0.14 : 0.05;
         }
         if (paint) {
-          drawPlate(slot.canvas, slot.project, time, isSelected, slot.thumb);
+          drawPlate(slot.canvas, slot.project, time, isSelected, slot.thumb, narrow);
           slot.texture.needsUpdate = true;
         }
         slot.label.element.classList.toggle("spatial-label-active", isSelected);
         slot.label.element.classList.toggle("spatial-label-hover", isHovered);
-        const showLabel = narrow ? isSelected : isSelected || isHovered;
+        const showLabel = narrow || isSelected || isHovered;
         slot.label.element.style.opacity = showLabel ? "1" : "0";
       }
 
-      const distance = (narrow ? 6.1 : 8.4) * zoom;
-      cameraTarget.set(Math.sin(orbitX) * distance, (narrow ? 1.5 : 1.95) + orbitY * 2.2, Math.cos(orbitX) * distance);
-      lookTarget.set(0, narrow ? 1.18 : 1.35, 0);
+      const distance = (narrow ? 7.8 : 9.3) * zoom;
+      cameraTarget.set(Math.sin(orbitX) * distance, (narrow ? 2.45 : 2.05) + orbitY * 2.2, Math.cos(orbitX) * distance);
+      lookTarget.set(0, narrow ? 2.2 : 1.42, 0);
       camera.position.lerp(cameraTarget, 0.045);
       camera.lookAt(lookTarget);
       ring.rotation.z += 0.0012;
@@ -376,6 +380,15 @@ export function SpatialRoom({
 
       renderer.render(scene, camera);
       labelRenderer.render(scene, camera);
+      const roomBox = mountEl.getBoundingClientRect();
+      const safeTop = roomBox.top + (narrow ? 6 : 246);
+      for (const slot of slots) {
+        if (slot.label.element.style.opacity === "0") continue;
+        const box = slot.label.element.getBoundingClientRect();
+        if (box.top < safeTop || box.bottom < roomBox.top || box.top > roomBox.bottom - 4) {
+          slot.label.element.style.opacity = "0";
+        }
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -483,6 +496,7 @@ function drawPlate(
   time: number,
   selected: boolean,
   thumb: HTMLImageElement | HTMLVideoElement | null,
+  compact = false,
 ) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -511,11 +525,11 @@ function drawPlate(
   ctx.fillRect(16, 338, 8, 124);
 
   ctx.fillStyle = color;
-  ctx.font = "700 22px sans-serif";
-  ctx.fillText(project.kind.toUpperCase(), 40, 374);
+  ctx.font = compact ? "700 28px sans-serif" : "700 22px sans-serif";
+  ctx.fillText(project.kind.toUpperCase(), 40, compact ? 368 : 374);
   ctx.fillStyle = "#ffffff";
-  ctx.font = "700 42px sans-serif";
-  ctx.fillText(fit(project.name, 26), 40, 424);
+  ctx.font = compact ? "700 64px sans-serif" : "700 42px sans-serif";
+  ctx.fillText(fit(project.name, compact ? 16 : 26), 40, compact ? 430 : 424);
 
   ctx.fillStyle = "rgba(232, 251, 255, 0.86)";
   ctx.font = "600 20px sans-serif";
