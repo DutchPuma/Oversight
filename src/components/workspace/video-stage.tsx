@@ -40,7 +40,7 @@ export function VideoStage({ title, src }: { title: string; src?: string | null 
   }, [src, title]);
 
   if (src) {
-    return <video src={src} controls className="h-full w-full rounded-xl bg-black" />;
+    return <video src={src} controls className="h-full w-full max-w-full rounded-xl bg-black" />;
   }
-  return <canvas ref={canvasRef} width={720} height={360} className="h-full w-full rounded-xl bg-black" />;
+  return <canvas ref={canvasRef} width={720} height={360} className="h-auto w-full max-w-full rounded-xl bg-black" />;
 }

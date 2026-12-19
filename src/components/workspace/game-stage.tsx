@@ -77,11 +77,11 @@ export function GameStage({ title, src }: { title: string; src?: string | null }
       <iframe
         title={`${title} preview`}
         src={src}
-        className="h-full w-full rounded-xl border border-cyan-300/20 bg-black"
+        className="h-full w-full max-w-full rounded-xl border border-cyan-300/20 bg-black"
         sandbox="allow-scripts allow-same-origin allow-pointer-lock"
       />
     );
   }
 
-  return <canvas ref={canvasRef} width={720} height={360} className="h-full w-full rounded-xl bg-black" />;
+  return <canvas ref={canvasRef} width={720} height={360} className="h-auto w-full max-w-full rounded-xl bg-black" />;
 }

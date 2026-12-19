@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { GameStage } from "@/components/workspace/game-stage";
 import { ModelStage } from "@/components/workspace/model-stage";
 import { MusicStage } from "@/components/workspace/music-stage";
+import { SpatialRoom } from "@/components/workspace/spatial-room";
 import { VideoStage } from "@/components/workspace/video-stage";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -44,7 +45,6 @@ export function WorkspaceApp() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveOk, setSaveOk] = useState(false);
-  const lookRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     let alive = true;
@@ -74,15 +74,12 @@ export function WorkspaceApp() {
 
   const selected = data?.projects.find((project) => project.id === selectedId) ?? null;
 
-  function selectProject(project: Project, scrollToLook = true) {
+  function selectProject(project: Project) {
     setSelectedId(project.id);
     setWhyDraft(project.whyHere);
     setStatusDraft(project.status);
     setSaveError(null);
     setSaveOk(false);
-    if (scrollToLook && window.innerWidth < 1024) {
-      lookRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
   }
 
   function projectsFor(nextKind: "all" | ProjectKind, nextQuery: string) {
@@ -98,7 +95,7 @@ export function WorkspaceApp() {
     const nextVisible = projectsFor(nextKind, nextQuery);
     if (nextVisible.some((project) => project.id === selectedId)) return;
     const first = nextVisible[0];
-    if (first) selectProject(first, false);
+    if (first) selectProject(first);
     else setSelectedId(null);
   }
 
@@ -110,6 +107,18 @@ export function WorkspaceApp() {
       return kindOk && hay.includes(query.toLowerCase());
     });
   }, [data, kind, query]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+      if (visible.length === 0) return;
+      const index = Math.max(0, visible.findIndex((project) => project.id === selectedId));
+      const next = event.key === "ArrowRight" ? (index + 1) % visible.length : (index - 1 + visible.length) % visible.length;
+      selectProject(visible[next]);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedId, visible]);
 
   async function saveNote() {
     if (!selected) return;
@@ -155,20 +164,25 @@ export function WorkspaceApp() {
       <main className="deck-shell grid min-h-screen place-items-center p-6">
         <div className="text-center">
           <p className="text-sm uppercase tracking-[0.4em] text-cyan-300">Deck</p>
-          <p className="mt-3 text-white/70">Reading the project map…</p>
+          <p className="mt-3 text-white/70">Opening the room…</p>
         </div>
       </main>
     );
   }
 
   return (
-    <main className="deck-shell min-h-screen text-white">
-      <header className="flex flex-col gap-4 border-b border-white/10 px-4 py-4 md:flex-row md:items-center md:justify-between md:px-6">
-        <div>
-          <p className="text-[11px] uppercase tracking-[0.45em] text-cyan-300">Project deck</p>
-          <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">See the work, not the folders</h1>
+    <main className="deck-shell relative min-h-screen overflow-x-hidden text-white">
+      <header className="relative z-10 flex flex-col gap-3 p-4 md:flex-row md:items-start md:justify-between md:p-5 lg:pointer-events-none">
+        <div className="deck-hud pointer-events-auto rounded-2xl px-4 py-3">
+          <p className="text-[11px] uppercase tracking-[0.45em] text-cyan-300">Spatial deck</p>
+          <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Walk the work</h1>
+          <p className="mt-1 max-w-md text-xs text-white/55">
+            {data.mode === "local"
+              ? `Live folders: ${data.roots.join(", ")}`
+              : "Catalog mode: project map from your Mac. Real file playback starts when Deck runs where the files live."}
+          </p>
         </div>
-        <div className="flex flex-col gap-2 md:items-end">
+        <div className="deck-hud pointer-events-auto flex w-full flex-col gap-2 rounded-2xl p-3 md:w-80">
           <Input
             value={query}
             onChange={(event) => {
@@ -177,65 +191,68 @@ export function WorkspaceApp() {
               keepSelectionVisible(kind, next);
             }}
             placeholder="Search games, masters, models…"
-            className="w-full border-white/15 bg-white/5 text-white md:w-80"
+            className="border-white/15 bg-white/5 text-white"
           />
-          <p className="text-xs text-white/50">
-            {data.mode === "local"
-              ? `Live folders: ${data.roots.join(", ")}`
-              : "Catalog mode: project map from your Mac. Real file playback starts when Deck runs where the files live."}
-          </p>
+          <p className="text-[11px] text-white/45">Click an object, or use the arrow keys.</p>
         </div>
       </header>
 
-      <div className="grid gap-4 p-4 lg:grid-cols-[180px_minmax(0,1fr)_minmax(320px,420px)] lg:p-6">
-        <nav className="flex gap-2 overflow-x-auto lg:flex-col">
-          {KINDS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setKind(item.id);
-                keepSelectionVisible(item.id, query);
-              }}
-              className={`rounded-full border px-3 py-2 text-left text-sm transition ${
-                kind === item.id
-                  ? "border-cyan-300/60 bg-cyan-300/15 text-cyan-100"
-                  : "border-white/10 bg-white/5 text-white/70 hover:border-white/25"
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
+      <nav className="relative z-10 flex gap-2 overflow-x-auto px-4 pb-3 md:px-5 lg:pointer-events-none">
+        {KINDS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => {
+              setKind(item.id);
+              keepSelectionVisible(item.id, query);
+            }}
+            className={`pointer-events-auto rounded-full border px-3 py-2 text-sm transition ${
+              kind === item.id
+                ? "border-cyan-300/60 bg-cyan-300/15 text-cyan-100"
+                : "border-white/10 bg-black/30 text-white/70 hover:border-white/25"
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </nav>
 
-        <section className="min-h-[50vh]">
+      <div className="relative z-0 mx-4 h-[52vh] overflow-hidden rounded-2xl border border-white/10 lg:absolute lg:inset-y-0 lg:left-0 lg:right-[420px] lg:mx-0 lg:h-auto lg:rounded-none lg:border-0">
+        {kind === "loose" ? null : <SpatialRoom projects={visible} selectedId={selectedId} onSelect={(id) => {
+          const project = visible.find((item) => item.id === id);
+          if (project) selectProject(project);
+        }} />}
+      </div>
+
+      <div className="relative z-10 grid min-w-0 gap-4 px-4 pb-4 pt-4 lg:pointer-events-none lg:grid-cols-[minmax(0,1fr)_minmax(280px,400px)] lg:px-5">
+        <section className="pointer-events-none min-h-0 min-w-0 lg:min-h-[68vh]">
           {kind === "loose" ? (
-            <LooseList files={data.loose} />
+            <div className="pointer-events-auto">
+              <LooseList files={data.loose} />
+            </div>
           ) : visible.length === 0 ? (
-            <div className="deck-panel p-8 text-white/60">No projects match that filter.</div>
+            <div className="deck-hud pointer-events-auto rounded-2xl p-6 text-white/60">No projects match that filter.</div>
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {visible.map((project) => (
-                <button
-                  key={project.id}
-                  type="button"
-                  onClick={() => selectProject(project)}
-                  className={`deck-card p-4 text-left ${selectedId === project.id ? "deck-card-active" : ""}`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={`text-xs uppercase tracking-[0.25em] ${KIND_TONE[project.kind]}`}>{project.kind}</span>
-                    <Badge variant="outline">{project.status}</Badge>
-                  </div>
-                  <h2 className="mt-3 text-xl font-medium">{project.name}</h2>
-                  <p className="mt-2 line-clamp-2 text-sm text-white/65">{project.purpose}</p>
-                  <p className="mt-4 text-xs text-white/40">{project.location}</p>
-                </button>
-              ))}
+            <div className="flex h-full flex-col justify-end">
+              <div className="pointer-events-auto flex gap-2 overflow-x-auto pb-1">
+                {visible.map((project) => (
+                  <button
+                    key={project.id}
+                    type="button"
+                    onClick={() => selectProject(project)}
+                    className={`deck-hud shrink-0 rounded-full px-3 py-2 text-left text-xs ${
+                      selectedId === project.id ? "border-cyan-300/70 text-cyan-100" : "text-white/70"
+                    }`}
+                  >
+                    {project.name}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </section>
 
-        <aside ref={lookRef} className="deck-panel flex min-h-[60vh] flex-col gap-4 p-4">
+        <aside className="deck-hud pointer-events-auto flex max-h-[70vh] w-full min-w-0 max-w-full flex-col gap-4 overflow-x-hidden overflow-y-auto rounded-2xl p-4 lg:max-h-[74vh]">
           {kind === "loose" ? (
             <p className="text-white/70">Loose files are the inbox. Each row says what the file is and why it is still unfiled.</p>
           ) : selected ? (
@@ -255,7 +272,7 @@ export function WorkspaceApp() {
               onSave={() => void saveNote()}
             />
           ) : (
-            <p className="text-white/60">Pick a project to open Quick Look.</p>
+            <p className="text-white/60">Pick an object in the room to open Quick Look.</p>
           )}
         </aside>
       </div>
@@ -265,10 +282,10 @@ export function WorkspaceApp() {
 
 function LooseList({ files }: { files: PreviewFile[] }) {
   if (files.length === 0) {
-    return <div className="deck-panel p-8 text-white/60">No loose files in the inbox.</div>;
+    return <div className="deck-hud rounded-2xl p-8 text-white/60">No loose files in the inbox.</div>;
   }
   return (
-    <div className="deck-panel divide-y divide-white/10">
+    <div className="deck-hud divide-y divide-white/10 rounded-2xl">
       {files.map((file) => (
         <div key={file.name} className="flex flex-col gap-1 p-4 md:flex-row md:items-center md:justify-between">
           <div>
@@ -314,15 +331,16 @@ function QuickLook({
         <p className={`text-xs uppercase tracking-[0.3em] ${KIND_TONE[project.kind]}`}>{project.kind}</p>
         <h2 className="mt-2 text-2xl">{project.name}</h2>
         <p className="mt-2 text-sm text-white/70">{project.purpose}</p>
+        <p className="mt-2 text-xs text-white/40">{project.location}</p>
       </div>
 
-      <div className="min-h-64 flex-1">
+      <div className="min-h-52">
         {project.kind === "game" ? <GameStage title={project.name} src={previewFile?.kind === "html" ? src : null} /> : null}
         {project.kind === "music" ? <MusicStage title={project.name} src={previewFile?.kind === "audio" ? src : null} /> : null}
         {project.kind === "video" ? <VideoStage title={project.name} src={previewFile?.kind === "video" ? src : null} /> : null}
         {project.kind === "model3d" ? <ModelStage title={project.name} src={previewFile?.kind === "model" ? src : null} /> : null}
         {project.kind === "tool" || project.kind === "docs" || project.kind === "loose" ? (
-          <div className="grid h-full place-items-center rounded-xl border border-white/10 bg-black/40 p-6 text-center text-sm text-white/60">
+          <div className="grid h-full min-h-40 place-items-center rounded-xl border border-white/10 bg-black/40 p-6 text-center text-sm text-white/60">
             This one is a tool or note. Quick Look shows why it exists and which files belong to it.
           </div>
         ) : null}

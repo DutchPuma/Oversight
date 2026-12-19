@@ -36,7 +36,7 @@ export function MusicStage({ title, src }: { title: string; src?: string | null 
 
   return (
     <div className="flex h-full flex-col gap-3">
-      <canvas ref={canvasRef} width={720} height={220} className="w-full flex-1 rounded-xl bg-black" />
+      <canvas ref={canvasRef} width={720} height={220} className="h-auto w-full max-w-full flex-1 rounded-xl bg-black" />
       <div className="flex items-center justify-between gap-3">
         <p className="truncate text-sm text-cyan-100/80">{title}</p>
         <Button

@@ -162,3 +162,54 @@
   border-color: rgba(92, 225, 255, 0.45);
   box-shadow: 0 0 30px rgba(92, 225, 255, 0.12);
 }
+
+.spatial-room {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.spatial-room canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.spatial-label {
+  min-width: 92px;
+  padding: 4px 8px;
+  border: 1px solid rgba(92, 225, 255, 0.25);
+  border-radius: 999px;
+  background: rgba(4, 8, 16, 0.72);
+  color: #e8fbff;
+  text-align: center;
+  pointer-events: none;
+  transform: translateY(8px);
+}
+
+.spatial-label span {
+  display: block;
+  font-size: 9px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: rgba(92, 225, 255, 0.8);
+}
+
+.spatial-label strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.spatial-label-active {
+  border-color: rgba(92, 225, 255, 0.8);
+  box-shadow: 0 0 18px rgba(92, 225, 255, 0.28);
+}
+
+.deck-hud {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(6, 10, 20, 0.62);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+}

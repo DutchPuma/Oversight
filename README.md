@@ -1,9 +1,10 @@
 # Deck
 
-Deck is a futuristic workspace for the projects on your machine. Instead of a pile of folders, each card shows what the work is, why it lives where it does, and a Quick Look so you can hear a master, spin a model, or try a game without hunting through Downloads.
+Deck is a spatial workspace for the projects on your machine. Projects sit as objects in a room. Select one and it comes forward, with a Quick Look so you can hear a master, spin a model, or try a game without hunting through Downloads.
 
 ## What you can do
 
+- Move through a room of project objects
 - Filter games, music, 3D, video, tools, and loose files
 - Open Quick Look for an instant preview
 - Read and edit why a project sits where it does

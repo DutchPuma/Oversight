@@ -72,7 +72,7 @@ export function ModelStage({ title, src }: { title: string; src?: string | null 
   }, [src, title]);
 
   return (
-    <div className="relative h-full min-h-64 overflow-hidden rounded-xl border border-cyan-300/15">
+    <div className="relative h-full min-h-64 w-full max-w-full overflow-hidden rounded-xl border border-cyan-300/15">
       <div ref={mountRef} className="h-full w-full" />
       <p className="pointer-events-none absolute left-3 top-3 text-xs text-cyan-100/70">
         {src ? `${title} · local model` : `${title} · turntable preview`}
