@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { CSS2DObject, CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
+import { recencyLabel, recencyOf } from "@/lib/recency";
 import type { Project, ProjectKind } from "@/lib/types";
 
 const KIND_COLOR: Record<ProjectKind, string> = {
@@ -150,11 +151,13 @@ export function SpatialRoom({
         const column = index % columns;
         const rowCount = Math.min(columns, count - row * columns);
         const gap = narrow ? 1.72 : 1.62;
+        const recency = recencyOf(project.updated);
+        const depth = recency === "today" ? -0.25 : recency === "week" ? -1.05 : -2.05;
         const group = new THREE.Group();
-        group.position.set((column - (rowCount - 1) / 2) * gap, 2.55 - row * (narrow ? 0.7 : 0.9), -1.6);
+        group.position.set((column - (rowCount - 1) / 2) * gap, 2.55 - row * (narrow ? 0.7 : 0.9), depth);
         group.userData.id = project.id;
 
-        const color = KIND_COLOR[project.kind];
+        const color = project.availability === "offline" ? "#8aa0b8" : KIND_COLOR[project.kind];
         const canvas = document.createElement("canvas");
         canvas.width = 768;
         canvas.height = 480;
@@ -201,7 +204,8 @@ export function SpatialRoom({
         labelEl.className = "spatial-label";
         labelEl.style.pointerEvents = "none";
         const kindEl = document.createElement("span");
-        kindEl.textContent = project.kind;
+        const badge = recencyLabel(recency);
+        kindEl.textContent = project.availability === "offline" ? "not connected" : badge ?? project.kind;
         const nameEl = document.createElement("strong");
         nameEl.textContent = project.name;
         labelEl.append(kindEl, nameEl);
@@ -228,7 +232,7 @@ export function SpatialRoom({
     }
 
     layout();
-    let signature = `${projectsRef.current.map((project) => project.id).join("|")}:${mountEl.clientWidth < 700 ? "n" : "w"}`;
+    let signature = roomSignature(projectsRef.current, mountEl.clientWidth < 700);
 
     const resize = () => {
       const width = mountEl.clientWidth || 1;
@@ -262,7 +266,7 @@ export function SpatialRoom({
     const cameraTarget = new THREE.Vector3(0, 2.2, 8.2);
     const lookTarget = new THREE.Vector3(0, 1.2, 0);
     const tick = (now: number) => {
-      const nextSignature = `${projectsRef.current.map((project) => project.id).join("|")}:${mountEl.clientWidth < 700 ? "n" : "w"}`;
+      const nextSignature = roomSignature(projectsRef.current, mountEl.clientWidth < 700);
       if (nextSignature !== signature) {
         signature = nextSignature;
         layout();
@@ -334,6 +338,10 @@ export function SpatialRoom({
   return <div ref={mountRef} className="spatial-room" />;
 }
 
+function roomSignature(projects: Project[], narrow: boolean): string {
+  return `${projects.map((project) => `${project.id}:${project.updated}:${project.availability ?? "ready"}`).join("|")}:${narrow ? "n" : "w"}`;
+}
+
 function idFromHit(object: THREE.Object3D | null): string | undefined {
   let current = object;
   while (current) {
@@ -380,7 +388,7 @@ function makeBeams() {
 function drawPlate(canvas: HTMLCanvasElement, project: Project, time: number, selected: boolean) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
-  const color = KIND_COLOR[project.kind];
+  const color = project.availability === "offline" ? "#8aa0b8" : KIND_COLOR[project.kind];
   const w = canvas.width;
   const h = canvas.height;
 
@@ -413,7 +421,8 @@ function drawPlate(canvas: HTMLCanvasElement, project: Project, time: number, se
 
   ctx.fillStyle = "rgba(232, 251, 255, 0.86)";
   ctx.font = "600 20px sans-serif";
-  ctx.fillText(`${project.status}   ${project.files.length} files`, 40, 450);
+  const badge = project.availability === "offline" ? "not connected" : recencyLabel(recencyOf(project.updated)) ?? project.status;
+  ctx.fillText(`${badge}   ${project.files.length} files`, 40, 450);
   ctx.fillStyle = "rgba(232, 251, 255, 0.62)";
   ctx.font = "600 18px sans-serif";
   ctx.fillText(fit(project.location, 34), 280, 450);

@@ -217,6 +217,7 @@
 .deck-chip {
   position: relative;
   overflow: hidden;
+  flex: 0 0 auto;
 }
 
 .deck-chip::after {

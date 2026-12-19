@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { sql } from "@/lib/db";
 import {
+  defaultRoots,
   detectVolumes,
   existingDefaultRoots,
   isPublishedHost,
   readableDirectory,
   resolveLocationPath,
 } from "@/lib/scan";
+import { forgetSnapshot, loadSnapshot } from "@/lib/snapshots";
 import type { DetectedVolume, LocationKind, WorkspaceLocation } from "@/lib/types";
 
 const KINDS = new Set<LocationKind>(["folder", "drive", "network"]);
@@ -67,7 +69,11 @@ export async function describeLocations(): Promise<{
       source: "server",
       path: row.path,
       status: ready ? "ready" : "missing",
-      detail: ready ? row.path : "This path is not available on the computer running Deck.",
+      detail: ready
+        ? row.path
+        : row.kind === "folder"
+          ? "This folder is not available. Projects from the last scan stay in the room."
+          : "This drive is not connected. Projects from the last scan stay in the room.",
     });
   }
   return {
@@ -120,6 +126,36 @@ export async function addLocation(input: {
 
 export async function removeLocation(id: string): Promise<boolean> {
   if (!id || id.startsWith("builtin:") || id.length > 80) return false;
-  const rows = await sql<{ id: string }>("delete from workspace_locations where id = $1 returning id", [id]);
+  const rows = await sql<{ path: string }>("delete from workspace_locations where id = $1 returning path", [id]);
+  if (rows[0]?.path) await forgetSnapshot(rows[0].path);
   return rows.length > 0;
+}
+
+export async function missingRememberedRoots(): Promise<{ path: string; reason: string }[]> {
+  if (isPublishedHost()) return [];
+  const missing: { path: string; reason: string }[] = [];
+  const seen = new Set<string>();
+
+  for (const row of await listSavedLocations()) {
+    const ready = await readableDirectory(row.path);
+    if (ready) continue;
+    const snapshot = await loadSnapshot(row.path);
+    if (!snapshot) continue;
+    seen.add(row.path);
+    missing.push({
+      path: row.path,
+      reason: row.kind === "folder" ? "This folder is not available." : "This drive is not connected.",
+    });
+  }
+
+  for (const root of defaultRoots()) {
+    if (seen.has(root)) continue;
+    const ready = await readableDirectory(root);
+    if (ready) continue;
+    const snapshot = await loadSnapshot(root);
+    if (!snapshot) continue;
+    missing.push({ path: root, reason: "This folder is not available." });
+  }
+
+  return missing;
 }

@@ -13,6 +13,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { scanBrowserLibrary } from "@/lib/browser-library";
 import { previewUrl } from "@/lib/preview-url";
+import { freshCounts, recencyLabel, recencyOf, sortByRecency } from "@/lib/recency";
+import { fileKeyFor, withSuggestions } from "@/lib/suggest";
 import type { PreviewFile, Project, ProjectKind, ProjectStatus, WorkspaceLocation, WorkspacePayload } from "@/lib/types";
 
 const KINDS: { id: "all" | ProjectKind; label: string }[] = [
@@ -48,6 +50,9 @@ export function WorkspaceApp() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveOk, setSaveOk] = useState(false);
   const [locationsOpen, setLocationsOpen] = useState(false);
+  const [revealError, setRevealError] = useState<string | null>(null);
+  const [homeBusy, setHomeBusy] = useState<string | null>(null);
+  const [homeError, setHomeError] = useState<string | null>(null);
 
   async function loadWorkspace(preferId?: string | null) {
     const res = await fetch("/api/workspace");
@@ -95,6 +100,7 @@ export function WorkspaceApp() {
   }, []);
 
   const selected = data?.projects.find((project) => project.id === selectedId) ?? null;
+  const fresh = data ? freshCounts(data.projects) : { today: 0, week: 0 };
 
   function selectProject(project: Project) {
     setSelectedId(project.id);
@@ -102,15 +108,18 @@ export function WorkspaceApp() {
     setStatusDraft(project.status);
     setSaveError(null);
     setSaveOk(false);
+    setRevealError(null);
   }
 
   function projectsFor(nextKind: "all" | ProjectKind, nextQuery: string) {
     if (!data) return [];
-    return data.projects.filter((project) => {
-      const kindOk = nextKind === "all" || nextKind === "loose" ? nextKind !== "loose" : project.kind === nextKind;
-      const hay = `${project.name} ${project.purpose} ${project.whyHere} ${project.location}`.toLowerCase();
-      return kindOk && hay.includes(nextQuery.toLowerCase());
-    });
+    return sortByRecency(
+      data.projects.filter((project) => {
+        const kindOk = nextKind === "all" || nextKind === "loose" ? nextKind !== "loose" : project.kind === nextKind;
+        const hay = `${project.name} ${project.purpose} ${project.whyHere} ${project.location}`.toLowerCase();
+        return kindOk && hay.includes(nextQuery.toLowerCase());
+      }),
+    );
   }
 
   function keepSelectionVisible(nextKind: "all" | ProjectKind, nextQuery: string) {
@@ -123,11 +132,13 @@ export function WorkspaceApp() {
 
   const visible = useMemo(() => {
     if (!data) return [];
-    return data.projects.filter((project) => {
-      const kindOk = kind === "all" || kind === "loose" ? kind !== "loose" : project.kind === kind;
-      const hay = `${project.name} ${project.purpose} ${project.whyHere} ${project.location}`.toLowerCase();
-      return kindOk && hay.includes(query.toLowerCase());
-    });
+    return sortByRecency(
+      data.projects.filter((project) => {
+        const kindOk = kind === "all" || kind === "loose" ? kind !== "loose" : project.kind === kind;
+        const hay = `${project.name} ${project.purpose} ${project.whyHere} ${project.location}`.toLowerCase();
+        return kindOk && hay.includes(query.toLowerCase());
+      }),
+    );
   }, [data, kind, query]);
 
   useEffect(() => {
@@ -169,6 +180,54 @@ export function WorkspaceApp() {
     });
   }
 
+  async function revealSelected() {
+    if (!selected?.folderPath) return;
+    setRevealError(null);
+    const res = await fetch("/api/reveal", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: selected.folderPath }),
+    });
+    const payload = (await res.json().catch(() => null)) as { error?: string } | null;
+    if (!res.ok) setRevealError(payload?.error ?? "Finder could not open that folder.");
+  }
+
+  async function confirmHome(file: PreviewFile) {
+    if (!file.suggestion) return;
+    const key = fileKeyFor(file);
+    setHomeBusy(key);
+    setHomeError(null);
+    const res = await fetch("/api/loose-home", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        fileKey: key,
+        projectId: file.suggestion.projectId,
+        projectName: file.suggestion.projectName,
+      }),
+    });
+    setHomeBusy(null);
+    if (!res.ok) {
+      setHomeError("That home could not be saved.");
+      return;
+    }
+    setData((current) => {
+      if (!current) return current;
+      return {
+        ...current,
+        loose: current.loose.map((item) =>
+          fileKeyFor(item) === key
+            ? {
+                ...item,
+                suggestion: null,
+                filedWith: { projectId: file.suggestion!.projectId, projectName: file.suggestion!.projectName },
+              }
+            : item,
+        ),
+      };
+    });
+  }
+
   if (error) {
     return (
       <main className="deck-shell grid min-h-screen place-items-center p-6">
@@ -203,6 +262,9 @@ export function WorkspaceApp() {
               ? `Live locations: ${data.roots.join(", ") || "chosen in this browser"}`
               : "Sample room. Add a folder, external drive, or network share to map your own work."}
           </p>
+          <p className="mt-1 text-xs text-cyan-100/80">
+            {fresh.today} today · {fresh.week} this week, at the front of the room.
+          </p>
           <Button type="button" size="sm" className="mt-3" onClick={() => setLocationsOpen(true)}>
             Locations
           </Button>
@@ -231,7 +293,7 @@ export function WorkspaceApp() {
               setKind(item.id);
               keepSelectionVisible(item.id, query);
             }}
-            className={`deck-chip pointer-events-auto rounded-full border px-3 py-2 text-sm transition ${
+            className={`deck-chip pointer-events-auto shrink-0 whitespace-nowrap rounded-full border px-3 py-2 text-sm transition ${
               kind === item.id
                 ? "border-cyan-300/60 bg-cyan-300/15 text-cyan-100"
                 : "border-white/10 bg-black/30 text-white/70 hover:border-white/25"
@@ -242,18 +304,25 @@ export function WorkspaceApp() {
         ))}
       </nav>
 
-      <div className="relative z-0 mx-4 h-[58vh] overflow-hidden rounded-2xl border border-white/10 lg:absolute lg:inset-y-0 lg:left-0 lg:right-[420px] lg:mx-0 lg:h-auto lg:rounded-none lg:border-0">
-        {kind === "loose" ? null : <SpatialRoom projects={visible} selectedId={selectedId} onSelect={(id) => {
-          const project = visible.find((item) => item.id === id);
-          if (project) selectProject(project);
-        }} />}
-      </div>
+      {kind === "loose" ? null : (
+        <div className="relative z-0 mx-4 h-[52vh] overflow-hidden rounded-2xl border border-white/10 lg:absolute lg:inset-y-0 lg:left-0 lg:right-[420px] lg:mx-0 lg:h-auto lg:rounded-none lg:border-0">
+          <SpatialRoom projects={visible} selectedId={selectedId} onSelect={(id) => {
+            const project = visible.find((item) => item.id === id);
+            if (project) selectProject(project);
+          }} />
+        </div>
+      )}
 
       <div className="relative z-10 grid min-w-0 gap-4 px-4 pb-4 pt-4 lg:pointer-events-none lg:grid-cols-[minmax(0,1fr)_minmax(280px,400px)] lg:px-5">
-        <section className="pointer-events-none min-h-0 min-w-0 lg:min-h-[68vh]">
+        <section className="pointer-events-none min-h-0 min-w-0 lg:min-h-[58vh]">
           {kind === "loose" ? (
             <div className="pointer-events-auto">
-              <LooseList files={data.loose} />
+              <LooseList
+                files={data.loose}
+                busyKey={homeBusy}
+                error={homeError}
+                onConfirm={(file) => void confirmHome(file)}
+              />
             </div>
           ) : visible.length === 0 ? (
             <div className="deck-hud pointer-events-auto rounded-2xl p-6 text-white/60">
@@ -263,19 +332,24 @@ export function WorkspaceApp() {
             </div>
           ) : (
             <div className="flex h-full flex-col justify-end">
-              <div className="pointer-events-auto flex gap-2 overflow-x-auto pb-1">
-                {visible.map((project) => (
-                  <button
-                    key={project.id}
-                    type="button"
-                    onClick={() => selectProject(project)}
-                    className={`deck-hud deck-chip shrink-0 rounded-full px-3 py-2 text-left text-xs ${
-                      selectedId === project.id ? "border-cyan-300/70 text-cyan-100" : "text-white/70"
-                    }`}
-                  >
-                    {project.name}
-                  </button>
-                ))}
+              <div className="pointer-events-auto flex gap-2 overflow-x-auto pb-1 lg:fixed lg:bottom-4 lg:left-4 lg:right-[440px] lg:z-20">
+                {visible.map((project) => {
+                  const badge = recencyLabel(recencyOf(project.updated));
+                  return (
+                    <button
+                      key={project.id}
+                      type="button"
+                      onClick={() => selectProject(project)}
+                      className={`deck-hud deck-chip shrink-0 whitespace-nowrap rounded-full px-3 py-2 text-left text-xs ${
+                        selectedId === project.id ? "border-cyan-300/70 text-cyan-100" : "text-white/70"
+                      }`}
+                    >
+                      {project.name}
+                      {badge ? ` · ${badge}` : ""}
+                      {project.availability === "offline" ? " · not connected" : ""}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -283,22 +357,27 @@ export function WorkspaceApp() {
 
         <aside className="deck-hud pointer-events-auto flex max-h-[70vh] w-full min-w-0 max-w-full flex-col gap-4 overflow-x-hidden overflow-y-auto rounded-2xl p-4 lg:max-h-[74vh]">
           {kind === "loose" ? (
-            <p className="text-white/70">Loose files are the inbox. Each row says what the file is and why it is still unfiled.</p>
+            <p className="text-white/70">
+              Loose files are the inbox. Deck can suggest a project. You confirm, and the file stays where it is.
+            </p>
           ) : selected ? (
             <QuickLook
               project={selected}
               rootPaths={data.rootPaths}
+              canReveal={data.canReveal}
               whyDraft={whyDraft}
               statusDraft={statusDraft}
               saving={saving}
               saveError={saveError}
               saveOk={saveOk}
+              revealError={revealError}
               onWhy={(value) => {
                 setWhyDraft(value);
                 setSaveOk(false);
               }}
               onStatus={setStatusDraft}
               onSave={() => void saveNote()}
+              onReveal={() => void revealSelected()}
             />
           ) : (
             <p className="text-white/60">Pick an object in the room to open Quick Look.</p>
@@ -323,36 +402,84 @@ function mergeBrowser(
   payload: WorkspacePayload,
   browser: { locations: WorkspaceLocation[]; projects: Project[]; loose: PreviewFile[] },
 ): WorkspacePayload {
-  if (browser.locations.length === 0) {
-    return { ...payload, locations: payload.locations ?? [] };
-  }
-  const serverProjects = payload.mode === "local" ? payload.projects : [];
-  const serverLoose = payload.mode === "local" ? payload.loose : [];
-  return {
-    ...payload,
-    mode: "local",
-    roots: [...payload.roots, ...browser.locations.filter((location) => location.status === "ready").map((location) => location.name)],
-    projects: [...serverProjects, ...browser.projects],
-    loose: [...serverLoose, ...browser.loose].slice(0, 40),
-    locations: [...(payload.locations ?? []), ...browser.locations],
-  };
+  const homes = new Map(
+    payload.loose
+      .filter((file) => file.filedWith && file.fileKey)
+      .map((file) => [file.fileKey as string, file.filedWith!]),
+  );
+  const base =
+    browser.locations.length === 0
+      ? { ...payload, locations: payload.locations ?? [] }
+      : {
+          ...payload,
+          mode: "local" as const,
+          roots: [...payload.roots, ...browser.locations.filter((location) => location.status === "ready").map((location) => location.name)],
+          projects: [...(payload.mode === "local" ? payload.projects : []), ...browser.projects],
+          loose: [...(payload.mode === "local" ? payload.loose : []), ...browser.loose].slice(0, 60),
+          locations: [...(payload.locations ?? []), ...browser.locations],
+        };
+
+  const projects = sortByRecency(base.projects);
+  const loose = withSuggestions(
+    base.loose.map((file) => {
+      const key = fileKeyFor(file);
+      return { ...file, fileKey: key, filedWith: file.filedWith ?? homes.get(key) ?? null };
+    }),
+    projects,
+  );
+  return { ...base, projects, loose, canReveal: payload.canReveal ?? false };
 }
 
-function LooseList({ files }: { files: PreviewFile[] }) {
+function LooseList({
+  files,
+  busyKey,
+  error,
+  onConfirm,
+}: {
+  files: PreviewFile[];
+  busyKey: string | null;
+  error: string | null;
+  onConfirm: (file: PreviewFile) => void;
+}) {
   if (files.length === 0) {
     return <div className="deck-hud rounded-2xl p-8 text-white/60">No loose files in the inbox.</div>;
   }
   return (
     <div className="deck-hud divide-y divide-white/10 rounded-2xl">
-      {files.map((file) => (
-        <div key={`${file.localPath ?? file.previewUrl ?? file.name}`} className="flex flex-col gap-1 p-4 md:flex-row md:items-center md:justify-between">
-          <div>
-            <p className="font-medium">{file.name}</p>
-            <p className="text-sm text-white/55">{file.why}</p>
+      {error ? <p className="p-4 text-sm text-rose-300">{error}</p> : null}
+      {files.map((file) => {
+        const key = fileKeyFor(file);
+        return (
+          <div key={key} className="flex flex-col gap-3 p-4 md:flex-row md:items-center md:justify-between">
+            <div className="min-w-0">
+              <p className="font-medium">{file.name}</p>
+              <p className="text-sm text-white/55">{file.why}</p>
+              {file.availability === "offline" ? (
+                <p className="mt-1 text-xs text-amber-200">The drive is not connected. This is the last scan.</p>
+              ) : null}
+              {file.filedWith ? (
+                <p className="mt-1 text-xs text-cyan-100">
+                  Noted for {file.filedWith.projectName}. The file stays where it is.
+                </p>
+              ) : file.suggestion ? (
+                <p className="mt-1 text-xs text-cyan-100/80">
+                  Suggested home: {file.suggestion.projectName}, because {file.suggestion.reason}.
+                </p>
+              ) : (
+                <p className="mt-1 text-xs text-white/40">No project name matches this file yet.</p>
+              )}
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Badge variant="outline">{file.kind}</Badge>
+              {file.suggestion && !file.filedWith ? (
+                <Button type="button" size="sm" disabled={busyKey === key} onClick={() => onConfirm(file)}>
+                  {busyKey === key ? "Saving…" : `Confirm ${file.suggestion.projectName}`}
+                </Button>
+              ) : null}
+            </div>
           </div>
-          <Badge variant="outline">{file.kind}</Badge>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -360,28 +487,36 @@ function LooseList({ files }: { files: PreviewFile[] }) {
 function QuickLook({
   project,
   rootPaths,
+  canReveal,
   whyDraft,
   statusDraft,
   saving,
   saveError,
   saveOk,
+  revealError,
   onWhy,
   onStatus,
   onSave,
+  onReveal,
 }: {
   project: Project;
   rootPaths: string[];
+  canReveal: boolean;
   whyDraft: string;
   statusDraft: ProjectStatus;
   saving: boolean;
   saveError: string | null;
   saveOk: boolean;
+  revealError: string | null;
   onWhy: (value: string) => void;
   onStatus: (value: ProjectStatus) => void;
   onSave: () => void;
+  onReveal: () => void;
 }) {
   const previewFile = project.files.find((file) => file.localPath && ["html", "audio", "video", "model", "image"].includes(file.kind));
-  const src = previewUrl(previewFile, rootPaths);
+  const src = project.availability === "offline" ? null : previewUrl(previewFile, rootPaths);
+  const badge = recencyLabel(recencyOf(project.updated));
+  const finderReady = canReveal && Boolean(project.folderPath) && project.availability !== "offline";
 
   return (
     <>
@@ -390,7 +525,17 @@ function QuickLook({
         <h2 className="mt-2 text-2xl">{project.name}</h2>
         <p className="mt-2 text-sm text-white/70">{project.purpose}</p>
         <p className="mt-2 text-xs text-white/40">{project.location}</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {badge ? <Badge variant="outline">{badge}</Badge> : null}
+          {project.availability === "offline" ? <Badge variant="outline">Drive not connected</Badge> : null}
+        </div>
       </div>
+
+      {project.availability === "offline" ? (
+        <p className="rounded-xl border border-amber-200/30 bg-amber-200/10 p-3 text-sm text-amber-100">
+          {project.offlineReason ?? "This drive is not connected."} The project stays in the room from the last scan.
+        </p>
+      ) : null}
 
       <div className="min-h-52">
         {project.kind === "game" ? <GameStage title={project.name} src={previewFile?.kind === "html" ? src : null} /> : null}
@@ -405,6 +550,20 @@ function QuickLook({
       </div>
 
       {project.unfinished ? <p className="text-sm text-amber-200/90">{project.unfinished}</p> : null}
+
+      <div className="space-y-2">
+        <Button type="button" variant="outline" disabled={!finderReady} onClick={onReveal}>
+          Show in Finder
+        </Button>
+        {!canReveal ? (
+          <p className="text-xs text-white/45">Show in Finder works when Deck is open as the Mac app on the computer that holds the files.</p>
+        ) : project.availability === "offline" ? (
+          <p className="text-xs text-white/45">Connect the drive again to open this folder in Finder.</p>
+        ) : !project.folderPath ? (
+          <p className="text-xs text-white/45">This sample project has no folder on disk yet.</p>
+        ) : null}
+        {revealError ? <p className="text-sm text-rose-300">{revealError}</p> : null}
+      </div>
 
       <div className="space-y-2">
         <p className="text-xs uppercase tracking-[0.25em] text-white/40">Why it is here</p>

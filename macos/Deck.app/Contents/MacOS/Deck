@@ -1,0 +1,58 @@
+#!/bin/bash
+set -euo pipefail
+
+alert() {
+  /usr/bin/osascript -e "display alert \"Deck\" message \"$1\"" >/dev/null 2>&1 || true
+}
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="${DECK_HOME:-}"
+if [ -z "$ROOT" ]; then
+  ROOT="$(cd "$HERE/../../../.." && pwd)"
+fi
+
+if [ ! -f "$ROOT/package.json" ]; then
+  alert "Keep Deck.app inside the Deck folder, then open it again."
+  exit 1
+fi
+
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
+  alert "Install Node.js from nodejs.org, then open Deck again."
+  exit 1
+fi
+
+LOG_DIR="$HOME/Library/Logs"
+mkdir -p "$LOG_DIR"
+LOG="$LOG_DIR/Deck.log"
+PORT=4317
+URL="http://127.0.0.1:${PORT}"
+
+cd "$ROOT"
+
+if [ ! -d node_modules ]; then
+  alert "Deck is installing once. This can take a minute."
+  if ! npm install >>"$LOG" 2>&1; then
+    alert "Deck could not install. See Library/Logs/Deck.log."
+    exit 1
+  fi
+fi
+
+if ! curl -sf "$URL" >/dev/null 2>&1; then
+  nohup npm run dev -- -H 127.0.0.1 -p "$PORT" >>"$LOG" 2>&1 &
+  echo $! >"$ROOT/.deck-server.pid"
+  ready=0
+  for _ in $(seq 1 80); do
+    if curl -sf "$URL" >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    sleep 0.5
+  done
+  if [ "$ready" -ne 1 ]; then
+    alert "Deck did not start. See Library/Logs/Deck.log."
+    exit 1
+  fi
+fi
+
+/usr/bin/open "$URL"

@@ -153,7 +153,7 @@ export function LocationsDialog({
         <DialogHeader>
           <DialogTitle>Locations</DialogTitle>
           <DialogDescription className="text-white/60">
-            Add the folders, external drives, and network shares Deck should map. Secret-looking files stay hidden.
+            Add the folders, external drives, and network shares Deck should map. If a drive is unplugged, its projects stay in the room until it comes back. Secret-looking files stay hidden.
           </DialogDescription>
         </DialogHeader>
 

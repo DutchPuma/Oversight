@@ -162,61 +162,78 @@ async function findMountedShare(share: string, rest: string[]): Promise<string |
 export async function scanRoots(roots: string[]): Promise<{ projects: Project[]; loose: PreviewFile[] }> {
   const projects: Project[] = [];
   const loose: PreviewFile[] = [];
-
   for (const root of roots) {
-    const rootReal = await readableDirectory(root);
-    if (!rootReal) continue;
-    const entries = await readdir(/* turbopackIgnore: true */ rootReal, { withFileTypes: true }).catch(() => []);
-    for (const entry of entries.slice(0, 80)) {
-      if (entry.name.startsWith(".") || SKIP_NAMES.has(entry.name) || isSecretName(entry.name)) continue;
-      const full = path.join(/* turbopackIgnore: true */ rootReal, entry.name);
-      const safe = await insideRoot(rootReal, full);
-      if (!safe) continue;
-      const info = await stat(/* turbopackIgnore: true */ safe).catch(() => null);
-      if (!info) continue;
+    const scanned = await scanRoot(root);
+    if (!scanned) continue;
+    projects.push(...scanned.projects);
+    loose.push(...scanned.loose);
+  }
+  return { projects: projects.slice(0, 80), loose: loose.slice(0, 40) };
+}
 
-      if (info.isDirectory()) {
-        const children = await readdir(/* turbopackIgnore: true */ safe, { withFileTypes: true }).catch(() => []);
-        const files: PreviewFile[] = [];
-        for (const child of children.slice(0, 24)) {
-          if (child.name.startsWith(".") || SKIP_NAMES.has(child.name) || isSecretName(child.name)) continue;
-          const childPath = path.join(/* turbopackIgnore: true */ safe, child.name);
-          const childSafe = await insideRoot(rootReal, childPath);
-          if (!childSafe) continue;
-          const kind = kindFromName(child.name, child.isDirectory());
-          files.push({
-            name: child.name,
-            kind,
-            why: whyFor(kind, child.name),
-            localPath: childSafe,
-          });
-        }
-        const kind = projectKindFromFiles(entry.name, files);
-        projects.push({
-          id: `scan:${safe}`,
-          name: entry.name,
+export async function scanRoot(root: string): Promise<{ root: string; projects: Project[]; loose: PreviewFile[] } | null> {
+  const rootReal = await readableDirectory(root);
+  if (!rootReal) return null;
+  const projects: Project[] = [];
+  const loose: PreviewFile[] = [];
+  const entries = await readdir(/* turbopackIgnore: true */ rootReal, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries.slice(0, 80)) {
+    if (entry.name.startsWith(".") || SKIP_NAMES.has(entry.name) || isSecretName(entry.name)) continue;
+    const full = path.join(/* turbopackIgnore: true */ rootReal, entry.name);
+    const safe = await insideRoot(rootReal, full);
+    if (!safe) continue;
+    const info = await stat(/* turbopackIgnore: true */ safe).catch(() => null);
+    if (!info) continue;
+
+    if (info.isDirectory()) {
+      const children = await readdir(/* turbopackIgnore: true */ safe, { withFileTypes: true }).catch(() => []);
+      const files: PreviewFile[] = [];
+      for (const child of children.slice(0, 24)) {
+        if (child.name.startsWith(".") || SKIP_NAMES.has(child.name) || isSecretName(child.name)) continue;
+        const childPath = path.join(/* turbopackIgnore: true */ safe, child.name);
+        const childSafe = await insideRoot(rootReal, childPath);
+        if (!childSafe) continue;
+        const childInfo = await stat(/* turbopackIgnore: true */ childSafe).catch(() => null);
+        const kind = kindFromName(child.name, child.isDirectory());
+        files.push({
+          name: child.name,
           kind,
-          purpose: `A ${kind} folder found in ${path.basename(rootReal)}.`,
-          whyHere: `This folder sits in ${path.basename(rootReal)} and holds the files listed in Quick Look.`,
-          status: "active",
-          location: `${path.basename(rootReal)} / ${entry.name}`,
-          updated: info.mtime.toISOString().slice(0, 10),
-          files: files.slice(0, 8),
-          source: "scan",
-        });
-      } else if (info.isFile()) {
-        const kind = kindFromName(entry.name, false);
-        loose.push({
-          name: entry.name,
-          kind,
-          why: whyFor(kind, entry.name),
-          localPath: safe,
+          why: whyFor(kind, child.name),
+          localPath: childSafe,
+          updated: childInfo?.mtime.toISOString().slice(0, 10),
         });
       }
+      const kind = projectKindFromFiles(entry.name, files);
+      projects.push({
+        id: `scan:${safe}`,
+        name: entry.name,
+        kind,
+        purpose: `A ${kind} folder found in ${path.basename(rootReal)}.`,
+        whyHere: `This folder sits in ${path.basename(rootReal)} and holds the files listed in Quick Look.`,
+        status: "active",
+        location: `${path.basename(rootReal)} / ${entry.name}`,
+        updated: info.mtime.toISOString().slice(0, 10),
+        files: files.slice(0, 8),
+        source: "scan",
+        availability: "ready",
+        folderPath: safe,
+        rootPath: rootReal,
+      });
+    } else if (info.isFile()) {
+      const kind = kindFromName(entry.name, false);
+      loose.push({
+        name: entry.name,
+        kind,
+        why: whyFor(kind, entry.name),
+        localPath: safe,
+        updated: info.mtime.toISOString().slice(0, 10),
+        fileKey: safe,
+        availability: "ready",
+      });
     }
   }
 
-  return { projects: projects.slice(0, 80), loose: loose.slice(0, 40) };
+  return { root: rootReal, projects, loose };
 }
 
 async function insideRoot(rootReal: string, candidate: string): Promise<string | null> {

@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "mac": "bash macos/Deck.app/Contents/MacOS/Deck",
     "build": "next build && node scripts/migrate.mjs",
     "start": "next start",
     "lint": "eslint"

@@ -2,6 +2,19 @@ export type ProjectKind = "game" | "music" | "model3d" | "video" | "tool" | "doc
 export type ProjectStatus = "active" | "prototype" | "paused" | "archive";
 export type LocationKind = "folder" | "drive" | "network";
 export type LocationStatus = "ready" | "missing" | "permission" | "unreachable";
+export type ProjectAvailability = "ready" | "offline";
+export type Recency = "today" | "week" | "older";
+
+export type HomeSuggestion = {
+  projectId: string;
+  projectName: string;
+  reason: string;
+};
+
+export type FiledHome = {
+  projectId: string;
+  projectName: string;
+};
 
 export type PreviewFile = {
   name: string;
@@ -9,6 +22,11 @@ export type PreviewFile = {
   why: string;
   localPath?: string;
   previewUrl?: string;
+  updated?: string;
+  fileKey?: string;
+  availability?: ProjectAvailability;
+  suggestion?: HomeSuggestion | null;
+  filedWith?: FiledHome | null;
 };
 
 export type Project = {
@@ -23,6 +41,10 @@ export type Project = {
   unfinished?: string;
   files: PreviewFile[];
   source: "catalog" | "scan";
+  availability?: ProjectAvailability;
+  offlineReason?: string;
+  folderPath?: string;
+  rootPath?: string;
 };
 
 export type WorkspaceLocation = {
@@ -50,4 +72,5 @@ export type WorkspacePayload = {
   scannedAt: string;
   locations: WorkspaceLocation[];
   serverScan: boolean;
+  canReveal: boolean;
 };

@@ -173,6 +173,7 @@ export const catalogProjects: Project[] = [
 
 export const catalogLoose: PreviewFile[] = [
   { name: "Meshy animate exports", kind: "model", why: "Same-night character leftovers that are not yet inside a game folder." },
+  { name: "Boss Hem fight notes.txt", kind: "doc", why: "A loose note whose name points at the Boss Hem folder." },
   { name: "WhatsApp media", kind: "image", why: "Chat images mixed into the work pile. Hidden from preview." },
   { name: "duplicate image pairs", kind: "image", why: "Repeated downloads such as 43-pool and 43-pool_1." },
   { name: "Start-Jarvis.command", kind: "other", why: "Launcher that points at a missing jarvis-m2 folder." },
