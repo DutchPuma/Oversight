@@ -3,17 +3,17 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key>
-  <string>Deck</string>
+  <string>Oversight</string>
   <key>CFBundleDisplayName</key>
-  <string>Deck</string>
+  <string>Oversight</string>
   <key>CFBundleIdentifier</key>
-  <string>local.deck.workspace</string>
+  <string>local.oversight.workspace</string>
   <key>CFBundleVersion</key>
-  <string>0.2.0</string>
+  <string>0.3.0</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.2.0</string>
+  <string>0.3.0</string>
   <key>CFBundleExecutable</key>
-  <string>Deck</string>
+  <string>Oversight</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>LSMinimumSystemVersion</key>

@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Deck",
+  title: "Oversight",
   description: "A spatial workspace for games, music, video, and 3D projects.",
 };
 

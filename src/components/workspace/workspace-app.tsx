@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { GameStage } from "@/components/workspace/game-stage";
 import { LocationsDialog } from "@/components/workspace/locations-dialog";
 import { ModelStage } from "@/components/workspace/model-stage";
@@ -56,7 +56,7 @@ export function WorkspaceApp() {
 
   async function loadWorkspace(preferId?: string | null) {
     const res = await fetch("/api/workspace");
-    if (!res.ok) throw new Error("Deck could not load the project map.");
+    if (!res.ok) throw new Error("Oversight could not load the project map.");
     const payload = (await res.json()) as WorkspacePayload;
     const browser = await scanBrowserLibrary().catch(() => ({ locations: [], projects: [], loose: [] }));
     const merged = mergeBrowser(payload, browser);
@@ -65,7 +65,7 @@ export function WorkspaceApp() {
     const keep = preferId ?? selectedId;
     const current = merged.projects.find((project) => project.id === keep) ?? merged.projects[0] ?? null;
     setSelectedId(current?.id ?? null);
-    if (current) {
+    if (current && current.id !== selectedId) {
       setWhyDraft(current.whyHere);
       setStatusDraft(current.status);
     }
@@ -75,7 +75,7 @@ export function WorkspaceApp() {
     let alive = true;
     fetch("/api/workspace")
       .then(async (res) => {
-        if (!res.ok) throw new Error("Deck could not load the project map.");
+        if (!res.ok) throw new Error("Oversight could not load the project map.");
         return (await res.json()) as WorkspacePayload;
       })
       .then(async (payload) => {
@@ -92,10 +92,31 @@ export function WorkspaceApp() {
       })
       .catch((err: unknown) => {
         if (!alive) return;
-        setError(err instanceof Error ? err.message : "Deck could not load.");
+        setError(err instanceof Error ? err.message : "Oversight could not load.");
       });
     return () => {
       alive = false;
+    };
+  }, []);
+
+  const refreshRef = useRef<() => void>(() => undefined);
+
+  useEffect(() => {
+    refreshRef.current = () => {
+      if (document.visibilityState !== "visible") return;
+      void loadWorkspace(selectedId).catch(() => undefined);
+    };
+  });
+
+  useEffect(() => {
+    const refresh = () => refreshRef.current();
+    const timer = window.setInterval(refresh, 8000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
     };
   }, []);
 
@@ -232,7 +253,7 @@ export function WorkspaceApp() {
     return (
       <main className="deck-shell grid min-h-screen place-items-center p-6">
         <div className="deck-panel max-w-md p-6">
-          <p className="text-sm uppercase tracking-[0.3em] text-cyan-300">Deck</p>
+          <p className="text-sm uppercase tracking-[0.3em] text-cyan-300">Oversight</p>
           <h1 className="mt-3 text-2xl">The workspace did not load</h1>
           <p className="mt-2 text-white/65">{error}</p>
         </div>
@@ -244,7 +265,7 @@ export function WorkspaceApp() {
     return (
       <main className="deck-shell grid min-h-screen place-items-center p-6">
         <div className="text-center">
-          <p className="text-sm uppercase tracking-[0.4em] text-cyan-300">Deck</p>
+          <p className="text-sm uppercase tracking-[0.4em] text-cyan-300">Oversight</p>
           <p className="mt-3 text-white/70">Opening the room…</p>
         </div>
       </main>
@@ -255,11 +276,11 @@ export function WorkspaceApp() {
     <main className="deck-shell relative min-h-screen overflow-x-hidden text-white">
       <header className="relative z-10 flex flex-col gap-3 p-4 md:flex-row md:items-start md:justify-between md:p-5 lg:pointer-events-none">
         <div className="deck-hud pointer-events-auto rounded-2xl px-4 py-3">
-          <p className="text-[11px] uppercase tracking-[0.45em] text-cyan-300">Spatial deck</p>
+          <p className="text-[11px] uppercase tracking-[0.45em] text-cyan-300">Oversight</p>
           <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Walk the work</h1>
           <p className="mt-1 max-w-md text-xs text-white/55">
             {data.mode === "local"
-              ? `Live locations: ${data.roots.join(", ") || "chosen in this browser"}`
+              ? `Live locations: ${data.roots.join(", ") || "chosen in this browser"}. The room refreshes when files or drives change.`
               : "Sample room. Add a folder, external drive, or network share to map your own work."}
           </p>
           <p className="mt-1 text-xs text-cyan-100/80">
@@ -280,7 +301,7 @@ export function WorkspaceApp() {
             placeholder="Search games, masters, models…"
             className="border-white/15 bg-white/5 text-white"
           />
-          <p className="text-[11px] text-white/45">Click an object, or use the arrow keys.</p>
+          <p className="text-[11px] text-white/45">Click a plate, drag to look around, scroll to zoom, or use the arrow keys.</p>
         </div>
       </header>
 
@@ -304,9 +325,9 @@ export function WorkspaceApp() {
         ))}
       </nav>
 
-      {kind === "loose" ? null : (
+        {kind === "loose" ? null : (
         <div className="relative z-0 mx-4 h-[52vh] overflow-hidden rounded-2xl border border-white/10 lg:absolute lg:inset-y-0 lg:left-0 lg:right-[420px] lg:mx-0 lg:h-auto lg:rounded-none lg:border-0">
-          <SpatialRoom projects={visible} selectedId={selectedId} onSelect={(id) => {
+          <SpatialRoom projects={visible} selectedId={selectedId} rootPaths={data.rootPaths} onSelect={(id) => {
             const project = visible.find((item) => item.id === id);
             if (project) selectProject(project);
           }} />
@@ -358,10 +379,11 @@ export function WorkspaceApp() {
         <aside className="deck-hud pointer-events-auto flex max-h-[70vh] w-full min-w-0 max-w-full flex-col gap-4 overflow-x-hidden overflow-y-auto rounded-2xl p-4 lg:max-h-[74vh]">
           {kind === "loose" ? (
             <p className="text-white/70">
-              Loose files are the inbox. Deck can suggest a project. You confirm, and the file stays where it is.
+              Loose files are the inbox. Oversight can suggest a project. You confirm, and the file stays where it is.
             </p>
           ) : selected ? (
             <QuickLook
+              key={selected.id}
               project={selected}
               rootPaths={data.rootPaths}
               canReveal={data.canReveal}
@@ -513,8 +535,9 @@ function QuickLook({
   onSave: () => void;
   onReveal: () => void;
 }) {
-  const previewFile = project.files.find((file) => file.localPath && ["html", "audio", "video", "model", "image"].includes(file.kind));
-  const src = project.availability === "offline" ? null : previewUrl(previewFile, rootPaths);
+  const [fileName, setFileName] = useState<string | null>(null);
+  const previewFile = project.files.find((file) => file.name === fileName) ?? project.files[0];
+  const src = project.availability === "offline" ? null : previewUrl(previewFile, rootPaths) ?? previewFile?.previewUrl ?? null;
   const badge = recencyLabel(recencyOf(project.updated));
   const finderReady = canReveal && Boolean(project.folderPath) && project.availability !== "offline";
 
@@ -537,14 +560,24 @@ function QuickLook({
         </p>
       ) : null}
 
-      <div className="min-h-52">
-        {project.kind === "game" ? <GameStage title={project.name} src={previewFile?.kind === "html" ? src : null} /> : null}
-        {project.kind === "music" ? <MusicStage title={project.name} src={previewFile?.kind === "audio" ? src : null} /> : null}
-        {project.kind === "video" ? <VideoStage title={project.name} src={previewFile?.kind === "video" ? src : null} /> : null}
-        {project.kind === "model3d" ? <ModelStage title={project.name} src={previewFile?.kind === "model" ? src : null} /> : null}
-        {project.kind === "tool" || project.kind === "docs" || project.kind === "loose" ? (
-          <div className="grid h-full min-h-40 place-items-center rounded-xl border border-white/10 bg-black/40 p-6 text-center text-sm text-white/60">
-            This one is a tool or note. Quick Look shows why it exists and which files belong to it.
+      <div className="min-h-52 overflow-hidden">
+        {previewFile?.kind === "html" ? (
+          <div>
+            <GameStage title={previewFile.name} src={src} />
+            <p className="mt-2 text-xs text-white/55">{previewFile.name}: {previewFile.why}</p>
+          </div>
+        ) : null}
+        {previewFile?.kind === "audio" ? <MusicStage title={previewFile.name} src={src} /> : null}
+        {previewFile?.kind === "video" ? <VideoStage title={previewFile.name} src={src} /> : null}
+        {previewFile?.kind === "model" ? <ModelStage title={previewFile.name} src={src} /> : null}
+        {previewFile?.kind === "image" && src ? (
+          // Preview URLs are local blob or same-origin routes, so a plain image tag is the right fit.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={src} alt={previewFile.name} className="max-h-64 w-full rounded-xl object-contain" />
+        ) : null}
+        {!previewFile || !["html", "audio", "video", "model", "image"].includes(previewFile.kind) || (previewFile.kind === "image" && !src) ? (
+          <div className="grid min-h-40 place-items-center rounded-xl border border-white/10 bg-black/40 p-6 text-center text-sm text-white/60">
+            {previewFile ? `${previewFile.name} is selected. ${previewFile.why}` : "This project has no previewable file yet."}
           </div>
         ) : null}
       </div>
@@ -556,7 +589,7 @@ function QuickLook({
           Show in Finder
         </Button>
         {!canReveal ? (
-          <p className="text-xs text-white/45">Show in Finder works when Deck is open as the Mac app on the computer that holds the files.</p>
+          <p className="text-xs text-white/45">Show in Finder works when Oversight is open as the Mac app on the computer that holds the files.</p>
         ) : project.availability === "offline" ? (
           <p className="text-xs text-white/45">Connect the drive again to open this folder in Finder.</p>
         ) : !project.folderPath ? (
@@ -584,14 +617,34 @@ function QuickLook({
 
       <div>
         <p className="text-xs uppercase tracking-[0.25em] text-white/40">Files and why they sit here</p>
+        <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+          {project.files.map((file) => (
+            <button
+              key={`strip-${file.name}`}
+              type="button"
+              onClick={() => setFileName(file.name)}
+              className={`shrink-0 rounded-full border px-3 py-1 text-xs ${
+                (fileName ?? project.files[0]?.name) === file.name ? "border-cyan-300/70 text-cyan-100" : "border-white/10 text-white/65"
+              }`}
+            >
+              {file.name}
+            </button>
+          ))}
+        </div>
         <ul className="mt-2 space-y-2">
           {project.files.map((file) => (
-            <li key={file.name} className="rounded-lg border border-white/10 bg-white/5 px-3 py-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm">{file.name}</span>
-                <span className="text-[11px] uppercase tracking-wider text-white/40">{file.kind}</span>
-              </div>
-              <p className="text-xs text-white/50">{file.why}</p>
+            <li key={file.name}>
+              <button
+                type="button"
+                onClick={() => setFileName(file.name)}
+                className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-left"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm">{file.name}</span>
+                  <span className="text-[11px] uppercase tracking-wider text-white/40">{file.kind}</span>
+                </div>
+                <p className="text-xs text-white/50">{file.why}</p>
+              </button>
             </li>
           ))}
         </ul>

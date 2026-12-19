@@ -35,6 +35,7 @@ yarn-error.log*
 .pglite/
 .deck-server.pid
 .deck-server.log
+.oversight-server.pid
 
 # vercel
 .vercel

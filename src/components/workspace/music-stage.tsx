@@ -57,7 +57,7 @@ export function MusicStage({ title, src }: { title: string; src?: string | null 
         </Button>
       </div>
       <audio ref={audioRef} src={source} onEnded={() => setPlaying(false)} preload="metadata" />
-      {!src ? <p className="text-xs text-white/45">Interface loop. The real master plays when Deck can see the WAV.</p> : null}
+      {!src ? <p className="text-xs text-white/45">Interface loop. The real master plays when Oversight can see the WAV.</p> : null}
     </div>
   );
 }

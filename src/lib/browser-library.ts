@@ -32,7 +32,7 @@ export function browserPickerAvailable(): boolean {
 
 export async function pickBrowserLocation(kind: LocationKind): Promise<WorkspaceLocation> {
   if (!window.showDirectoryPicker) {
-    throw new Error("This browser cannot open a folder picker. Use Chrome, or run Deck on the computer that holds the files.");
+    throw new Error("This browser cannot open a folder picker. Use Chrome, or run Oversight on the computer that holds the files.");
   }
   const handle = (await window.showDirectoryPicker({ mode: "read" })) as DirectoryHandle;
   const stored: StoredHandle = {
@@ -59,7 +59,7 @@ export async function reconnectBrowserLocation(id: string): Promise<void> {
   const permission = handle.requestPermission
     ? await handle.requestPermission({ mode: "read" })
     : "granted";
-  if (permission !== "granted") throw new Error("Deck still needs permission to read that folder.");
+  if (permission !== "granted") throw new Error("Oversight still needs permission to read that folder.");
 }
 
 export async function removeBrowserLocation(id: string): Promise<void> {
@@ -115,42 +115,7 @@ export async function scanBrowserLibrary(): Promise<{
 
     const scannedProjects: Project[] = [];
     const scannedLoose: PreviewFile[] = [];
-    let count = 0;
-    for await (const entry of handle.values()) {
-      if (count >= 80) break;
-      if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
-      count += 1;
-      if (entry.kind === "directory") {
-        const files = await readChildren(entry as DirectoryHandle);
-        const kind = projectKindFromFiles(entry.name, files);
-        const updated = newestDay(files) ?? dayFromMs(Date.now());
-        scannedProjects.push({
-          id: `browser:${stored.id}:${entry.name}`,
-          name: entry.name,
-          kind,
-          purpose: `A ${kind} folder from ${stored.name}.`,
-          whyHere: `This folder sits in ${stored.name} and holds the files listed in Quick Look.`,
-          status: "active",
-          location: `${stored.name} / ${entry.name}`,
-          updated,
-          files: files.slice(0, 8),
-          source: "scan",
-          availability: "ready",
-        });
-      } else {
-        const file = await (entry as FileSystemFileHandle).getFile();
-        const kind = kindFromName(entry.name, false);
-        scannedLoose.push({
-          name: entry.name,
-          kind,
-          why: whyFor(kind, entry.name),
-          previewUrl: previewable(kind) ? rememberUrl(file) : undefined,
-          updated: dayFromMs(file.lastModified),
-          fileKey: `browser:${stored.id}:${entry.name}`,
-          availability: "ready",
-        });
-      }
-    }
+    await walkBrowserFolder(handle, stored, [], 0, scannedProjects, scannedLoose);
 
     await saveSnapshot({
       id: stored.id,
@@ -170,7 +135,75 @@ export async function scanBrowserLibrary(): Promise<{
     loose.push(...scannedLoose);
   }
 
-  return { locations, projects: projects.slice(0, 80), loose: loose.slice(0, 40) };
+  return { locations, projects: projects.slice(0, 120), loose: loose.slice(0, 60) };
+}
+
+const PROJECT_FILE = /\.(html?|wav|mp3|aiff?|flac|m4a|ogg|mp4|mov|webm|glb|gltf|fbx|blend|flp|logicx)$/i;
+const PROJECT_MARKERS = new Set(["package.json", "index.html", "Cargo.toml", "project.json"]);
+
+async function walkBrowserFolder(
+  directory: DirectoryHandle,
+  stored: StoredHandle,
+  parts: string[],
+  depth: number,
+  projects: Project[],
+  loose: PreviewFile[],
+) {
+  let count = 0;
+  for await (const entry of directory.values()) {
+    if (count >= 80 || projects.length >= 120) break;
+    if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
+    count += 1;
+    if (entry.kind === "directory") {
+      const child = entry as DirectoryHandle;
+      const files = await readChildren(child);
+      const nested = await childDirectoryNames(child);
+      const fileEntries = files.filter((file) => !nested.includes(file.name));
+      const projectLike =
+        fileEntries.some((file) => PROJECT_MARKERS.has(file.name) || PROJECT_FILE.test(file.name)) ||
+        (nested.length === 0 && fileEntries.length > 0) ||
+        (fileEntries.some((file) => file.kind !== "other") && nested.length <= 1);
+      if (projectLike || depth + 1 >= 4 || nested.length === 0) {
+        const kind = projectKindFromFiles(entry.name, files);
+        const place = [stored.name, ...parts, entry.name].join(" / ");
+        projects.push({
+          id: `browser:${stored.id}:${place}`,
+          name: entry.name,
+          kind,
+          purpose: `A ${kind} folder from ${stored.name}.`,
+          whyHere: `This folder sits in ${place} and holds the files listed in Quick Look.`,
+          status: "active",
+          location: place,
+          updated: newestDay(files) ?? dayFromMs(Date.now()),
+          files: files.slice(0, 8),
+          source: "scan",
+          availability: "ready",
+        });
+      } else {
+        await walkBrowserFolder(child, stored, [...parts, entry.name], depth + 1, projects, loose);
+      }
+    } else if (loose.length < 60) {
+      const file = await (entry as FileSystemFileHandle).getFile();
+      const kind = kindFromName(entry.name, false);
+      loose.push({
+        name: entry.name,
+        kind,
+        why: whyFor(kind, entry.name),
+        previewUrl: previewable(kind) ? rememberUrl(file) : undefined,
+        updated: dayFromMs(file.lastModified),
+        fileKey: `browser:${stored.id}:${[...parts, entry.name].join("/")}`,
+        availability: "ready",
+      });
+    }
+  }
+}
+
+async function childDirectoryNames(directory: DirectoryHandle): Promise<string[]> {
+  const names: string[] = [];
+  for await (const child of directory.values()) {
+    if (child.kind === "directory" && !child.name.startsWith(".")) names.push(child.name);
+  }
+  return names;
 }
 
 async function readChildren(directory: DirectoryHandle): Promise<PreviewFile[]> {

@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { CSS2DObject, CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
+import { previewUrl } from "@/lib/preview-url";
 import { recencyLabel, recencyOf } from "@/lib/recency";
 import type { Project, ProjectKind } from "@/lib/types";
 
@@ -25,27 +26,32 @@ type Slot = {
   canvas: HTMLCanvasElement;
   texture: THREE.CanvasTexture;
   halo: THREE.Mesh;
+  thumb: HTMLImageElement | HTMLVideoElement | null;
 };
 
 export function SpatialRoom({
   projects,
   selectedId,
+  rootPaths,
   onSelect,
 }: {
   projects: Project[];
   selectedId: string | null;
+  rootPaths: string[];
   onSelect: (id: string) => void;
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
   const projectsRef = useRef(projects);
   const selectedRef = useRef(selectedId);
+  const rootsRef = useRef(rootPaths);
   const onSelectRef = useRef(onSelect);
 
   useEffect(() => {
     projectsRef.current = projects;
     selectedRef.current = selectedId;
+    rootsRef.current = rootPaths;
     onSelectRef.current = onSelect;
-  }, [projects, selectedId, onSelect]);
+  }, [projects, selectedId, rootPaths, onSelect]);
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -53,8 +59,8 @@ export function SpatialRoom({
     const mountEl = mount;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#03050b");
-    scene.fog = new THREE.FogExp2("#03050b", 0.038);
+    scene.background = new THREE.Color("#07090f");
+    scene.fog = new THREE.FogExp2("#07090f", 0.028);
 
     const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 80);
     camera.position.set(0, 2.4, 8.5);
@@ -70,8 +76,8 @@ export function SpatialRoom({
     labelRenderer.domElement.style.pointerEvents = "none";
     mount.appendChild(labelRenderer.domElement);
 
-    scene.add(new THREE.AmbientLight("#8fb7ff", 0.42));
-    const key = new THREE.PointLight("#5ce1ff", 46, 32);
+    scene.add(new THREE.AmbientLight("#c5d4ea", 0.55));
+    const key = new THREE.PointLight("#9ec9e8", 28, 32);
     key.position.set(0, 6, 4);
     scene.add(key);
     const rim = new THREE.PointLight("#ff4fd8", 22, 26);
@@ -146,15 +152,15 @@ export function SpatialRoom({
       const count = Math.max(items.length, 1);
       items.forEach((project, index) => {
         const narrow = mountEl.clientWidth < 700;
-        const columns = narrow ? 3 : Math.ceil(count / 2);
+        const columns = narrow ? 2 : Math.min(4, Math.max(2, Math.ceil(Math.sqrt(count))));
         const row = Math.floor(index / columns);
         const column = index % columns;
         const rowCount = Math.min(columns, count - row * columns);
-        const gap = narrow ? 1.72 : 1.62;
+        const gap = narrow ? 2.35 : 2.55;
         const recency = recencyOf(project.updated);
-        const depth = recency === "today" ? -0.25 : recency === "week" ? -1.05 : -2.05;
+        const depth = recency === "today" ? -0.2 : recency === "week" ? -0.55 : -0.9;
         const group = new THREE.Group();
-        group.position.set((column - (rowCount - 1) / 2) * gap, 2.55 - row * (narrow ? 0.7 : 0.9), depth);
+        group.position.set((column - (rowCount - 1) / 2) * gap, 2.85 - row * (narrow ? 1.2 : 1.28), depth);
         group.userData.id = project.id;
 
         const color = project.availability === "offline" ? "#8aa0b8" : KIND_COLOR[project.kind];
@@ -164,7 +170,7 @@ export function SpatialRoom({
         const texture = new THREE.CanvasTexture(canvas);
         texture.colorSpace = THREE.SRGBColorSpace;
         texture.anisotropy = 4;
-        drawPlate(canvas, project, 0, false);
+        drawPlate(canvas, project, 0, false, null);
 
         const side = new THREE.MeshStandardMaterial({
           color,
@@ -208,7 +214,9 @@ export function SpatialRoom({
         kindEl.textContent = project.availability === "offline" ? "not connected" : badge ?? project.kind;
         const nameEl = document.createElement("strong");
         nameEl.textContent = project.name;
-        labelEl.append(kindEl, nameEl);
+        const whyEl = document.createElement("em");
+        whyEl.textContent = project.whyHere;
+        labelEl.append(kindEl, nameEl, whyEl);
         labelEl.addEventListener("pointerdown", (event) => {
           event.stopPropagation();
           onSelectRef.current(project.id);
@@ -227,6 +235,7 @@ export function SpatialRoom({
           canvas,
           texture,
           halo,
+          thumb: loadThumb(project, rootsRef.current),
         });
       });
     }
@@ -246,8 +255,16 @@ export function SpatialRoom({
     const observer = new ResizeObserver(resize);
     observer.observe(mount);
 
-    const onPointer = (event: PointerEvent) => {
-      resize();
+    let dragging = false;
+    let dragged = false;
+    let lastX = 0;
+    let lastY = 0;
+    let orbitX = 0;
+    let orbitY = 0;
+    let zoom = 1;
+    let hoveredId: string | null = null;
+
+    const hitId = (event: PointerEvent) => {
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
@@ -256,10 +273,45 @@ export function SpatialRoom({
         .map((slot) => slot.group.children[0])
         .filter((child): child is THREE.Mesh => child instanceof THREE.Mesh);
       const hits = raycaster.intersectObjects(bodies, false);
-      const id = idFromHit(hits[0]?.object ?? null);
-      if (id) onSelectRef.current(id);
+      return idFromHit(hits[0]?.object ?? null) ?? null;
     };
-    renderer.domElement.addEventListener("pointerdown", onPointer);
+
+    const onPointerDown = (event: PointerEvent) => {
+      dragging = true;
+      dragged = false;
+      lastX = event.clientX;
+      lastY = event.clientY;
+      renderer.domElement.setPointerCapture(event.pointerId);
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      if (dragging) {
+        const dx = event.clientX - lastX;
+        const dy = event.clientY - lastY;
+        if (Math.hypot(dx, dy) > 4) dragged = true;
+        orbitX = THREE.MathUtils.clamp(orbitX + dx * 0.004, -0.7, 0.7);
+        orbitY = THREE.MathUtils.clamp(orbitY + dy * 0.003, -0.35, 0.45);
+        lastX = event.clientX;
+        lastY = event.clientY;
+        return;
+      }
+      hoveredId = hitId(event);
+      renderer.domElement.style.cursor = hoveredId ? "pointer" : "grab";
+    };
+    const onPointerUp = (event: PointerEvent) => {
+      dragging = false;
+      if (!dragged) {
+        const id = hitId(event);
+        if (id) onSelectRef.current(id);
+      }
+    };
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      zoom = THREE.MathUtils.clamp(zoom + event.deltaY * 0.0012, 0.72, 1.45);
+    };
+    renderer.domElement.addEventListener("pointerdown", onPointerDown);
+    renderer.domElement.addEventListener("pointermove", onPointerMove);
+    renderer.domElement.addEventListener("pointerup", onPointerUp);
+    renderer.domElement.addEventListener("wheel", onWheel, { passive: false });
 
     let raf = 0;
     let lastPaint = 0;
@@ -275,45 +327,49 @@ export function SpatialRoom({
 
       const time = now / 1000;
       const paint = now - lastPaint > 50;
+      const narrow = mountEl.clientWidth < 700;
       if (paint) lastPaint = now;
 
       for (const slot of slots) {
         const isSelected = slot.id === selectedRef.current;
+        const isHovered = slot.id === hoveredId;
         const lift = isSelected
-          ? new THREE.Vector3(0, mountEl.clientWidth < 700 ? 0.85 : 0.55, mountEl.clientWidth < 700 ? 1.35 : 2.3)
+          ? new THREE.Vector3(0, narrow ? 0.7 : 0.85, narrow ? 0.45 : 0.7)
           : slot.target;
-        const bob = isSelected ? Math.sin(time * 1.6) * 0.03 : Math.sin(time * 1.1 + slot.target.x) * 0.025;
-        slot.group.position.lerp(lift.clone().add(new THREE.Vector3(0, bob, 0)), 0.08);
-        const selectedScale = isSelected ? (mountEl.clientWidth < 700 ? 1.02 : 1.16) : 1;
+        const bob = isSelected ? Math.sin(time * 0.8) * 0.018 : Math.sin(time * 0.45 + slot.target.x) * 0.012;
+        slot.group.position.lerp(lift.clone().add(new THREE.Vector3(0, bob, 0)), 0.06);
+        const selectedScale = isSelected ? (mountEl.clientWidth < 700 ? 1.02 : 1.14) : isHovered ? 1.04 : 1;
         slot.group.scale.lerp(new THREE.Vector3(selectedScale, selectedScale, 1), 0.08);
         slot.group.lookAt(camera.position.x, slot.group.position.y, camera.position.z);
         const body = slot.group.children[0];
         if (body instanceof THREE.Mesh && Array.isArray(body.material)) {
           for (const material of body.material) {
             if (material instanceof THREE.MeshStandardMaterial) {
-              material.emissiveIntensity = isSelected ? 0.7 : 0.28;
+              material.emissiveIntensity = isSelected ? 0.42 : isHovered ? 0.3 : 0.16;
             }
           }
         }
         if (slot.halo.material instanceof THREE.MeshBasicMaterial) {
-          slot.halo.material.opacity = isSelected ? 0.28 + Math.sin(time * 3) * 0.08 : 0.08;
+          slot.halo.material.opacity = isSelected ? 0.2 : isHovered ? 0.14 : 0.05;
         }
         if (paint) {
-          drawPlate(slot.canvas, slot.project, time, isSelected);
+          drawPlate(slot.canvas, slot.project, time, isSelected, slot.thumb);
           slot.texture.needsUpdate = true;
         }
         slot.label.element.classList.toggle("spatial-label-active", isSelected);
-        slot.label.element.style.opacity = "0";
+        slot.label.element.classList.toggle("spatial-label-hover", isHovered);
+        const showLabel = narrow ? isSelected : isSelected || isHovered;
+        slot.label.element.style.opacity = showLabel ? "1" : "0";
       }
 
-      const narrow = mountEl.clientWidth < 700;
-      cameraTarget.set(0, narrow ? 1.42 : 1.85, narrow ? 7.1 : 8.2);
+      const distance = (narrow ? 6.1 : 8.4) * zoom;
+      cameraTarget.set(Math.sin(orbitX) * distance, (narrow ? 1.5 : 1.95) + orbitY * 2.2, Math.cos(orbitX) * distance);
       lookTarget.set(0, narrow ? 1.18 : 1.35, 0);
-      camera.position.lerp(cameraTarget, 0.06);
+      camera.position.lerp(cameraTarget, 0.045);
       camera.lookAt(lookTarget);
-      ring.rotation.z += 0.003;
-      outerRing.rotation.z -= 0.0016;
-      particles.rotation.y = time * 0.03;
+      ring.rotation.z += 0.0012;
+      outerRing.rotation.z -= 0.0007;
+      particles.rotation.y = time * 0.012;
       beams.children.forEach((beam, index) => {
         beam.rotation.z = Math.sin(time * 0.4 + index) * 0.08;
       });
@@ -327,7 +383,10 @@ export function SpatialRoom({
     return () => {
       cancelAnimationFrame(raf);
       observer.disconnect();
-      renderer.domElement.removeEventListener("pointerdown", onPointer);
+      renderer.domElement.removeEventListener("pointerdown", onPointerDown);
+      renderer.domElement.removeEventListener("pointermove", onPointerMove);
+      renderer.domElement.removeEventListener("pointerup", onPointerUp);
+      renderer.domElement.removeEventListener("wheel", onWheel);
       clearSlots();
       renderer.dispose();
       if (renderer.domElement.parentNode === mount) mount.removeChild(renderer.domElement);
@@ -385,7 +444,46 @@ function makeBeams() {
   return group;
 }
 
-function drawPlate(canvas: HTMLCanvasElement, project: Project, time: number, selected: boolean) {
+function loadThumb(project: Project, roots: string[]): HTMLImageElement | HTMLVideoElement | null {
+  if (project.availability === "offline") return null;
+  const image = project.files.find((file) => file.kind === "image");
+  const video = project.files.find((file) => file.kind === "video");
+  const imageSrc = image?.previewUrl ?? previewUrl(image, roots);
+  if (imageSrc) {
+    const element = new Image();
+    element.crossOrigin = "anonymous";
+    element.src = imageSrc;
+    return element;
+  }
+  const videoSrc = video?.previewUrl ?? previewUrl(video, roots);
+  if (!videoSrc) {
+    const audio = project.files.find((file) => file.kind === "audio");
+    const audioSrc = audio?.previewUrl ?? previewUrl(audio, roots);
+    if (!audioSrc) return null;
+    const element = new Image();
+    void waveformImage(audioSrc).then((url) => {
+      if (url) element.src = url;
+    });
+    return element;
+  }
+  const element = document.createElement("video");
+  element.muted = true;
+  element.playsInline = true;
+  element.preload = "metadata";
+  element.src = videoSrc;
+  element.addEventListener("loadeddata", () => {
+    element.currentTime = Math.min(0.4, element.duration || 0.4);
+  });
+  return element;
+}
+
+function drawPlate(
+  canvas: HTMLCanvasElement,
+  project: Project,
+  time: number,
+  selected: boolean,
+  thumb: HTMLImageElement | HTMLVideoElement | null,
+) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const color = project.availability === "offline" ? "#8aa0b8" : KIND_COLOR[project.kind];
@@ -405,7 +503,7 @@ function drawPlate(canvas: HTMLCanvasElement, project: Project, time: number, se
   ctx.globalAlpha = 1;
 
   drawCorners(ctx, w, h, color);
-  drawKindArt(ctx, project, time, color);
+  if (!drawThumb(ctx, thumb)) drawKindArt(ctx, project, time, color);
 
   ctx.fillStyle = "rgba(2, 6, 14, 0.88)";
   ctx.fillRect(16, 338, w - 32, 124);
@@ -417,7 +515,7 @@ function drawPlate(canvas: HTMLCanvasElement, project: Project, time: number, se
   ctx.fillText(project.kind.toUpperCase(), 40, 374);
   ctx.fillStyle = "#ffffff";
   ctx.font = "700 42px sans-serif";
-  ctx.fillText(fit(project.name, 20), 40, 424);
+  ctx.fillText(fit(project.name, 26), 40, 424);
 
   ctx.fillStyle = "rgba(232, 251, 255, 0.86)";
   ctx.font = "600 20px sans-serif";
@@ -432,6 +530,53 @@ function drawPlate(canvas: HTMLCanvasElement, project: Project, time: number, se
     ctx.fillStyle = "rgba(255,255,255,0.08)";
     ctx.fillRect(0, scan, w, 10);
   }
+}
+
+async function waveformImage(src: string): Promise<string | null> {
+  try {
+    const response = await fetch(src);
+    if (!response.ok) return null;
+    const buffer = await response.arrayBuffer();
+    const context = new AudioContext();
+    const audio = await context.decodeAudioData(buffer.slice(0));
+    await context.close();
+    const canvas = document.createElement("canvas");
+    canvas.width = 768;
+    canvas.height = 320;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    const data = audio.getChannelData(0);
+    const bars = 48;
+    const step = Math.max(1, Math.floor(data.length / bars));
+    ctx.fillStyle = "#0b1220";
+    ctx.fillRect(0, 0, 768, 320);
+    ctx.fillStyle = "#d7c4a3";
+    for (let i = 0; i < bars; i += 1) {
+      let peak = 0;
+      for (let j = 0; j < step; j += 1) peak = Math.max(peak, Math.abs(data[i * step + j] ?? 0));
+      const height = Math.max(8, peak * 240);
+      ctx.fillRect(24 + i * 15, 160 - height / 2, 8, height);
+    }
+    return canvas.toDataURL("image/png");
+  } catch {
+    return null;
+  }
+}
+
+function drawThumb(ctx: CanvasRenderingContext2D, thumb: HTMLImageElement | HTMLVideoElement | null): boolean {
+  if (!thumb) return false;
+  const ready = thumb instanceof HTMLImageElement ? thumb.complete && thumb.naturalWidth > 0 : thumb.readyState >= 2;
+  if (!ready) return false;
+  const width = thumb instanceof HTMLImageElement ? thumb.naturalWidth : thumb.videoWidth;
+  const height = thumb instanceof HTMLImageElement ? thumb.naturalHeight : thumb.videoHeight;
+  if (!width || !height) return false;
+  const scale = Math.max(768 / width, 320 / height);
+  const dw = width * scale;
+  const dh = height * scale;
+  ctx.drawImage(thumb, (768 - dw) / 2, (320 - dh) / 2, dw, dh);
+  ctx.fillStyle = "rgba(4, 8, 16, 0.28)";
+  ctx.fillRect(0, 0, 768, 320);
+  return true;
 }
 
 function drawCorners(ctx: CanvasRenderingContext2D, w: number, h: number, color: string) {

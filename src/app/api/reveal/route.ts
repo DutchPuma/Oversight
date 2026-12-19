@@ -11,7 +11,7 @@ export async function POST(request: Request) {
   }
   if (isPublishedHost()) {
     return Response.json(
-      { error: "Show in Finder works when Deck is running on the Mac that holds the files." },
+      { error: "Show in Finder works when Oversight is running on the Mac that holds the files." },
       { status: 400 },
     );
   }
@@ -26,7 +26,7 @@ export async function POST(request: Request) {
   const safe = await resolveSafePath(roots, requested);
   if (!safe) {
     return Response.json(
-      { error: "The drive is not connected, or that path is outside the locations Deck can see." },
+      { error: "The drive is not connected, or that path is outside the locations Oversight can see." },
       { status: 404 },
     );
   }

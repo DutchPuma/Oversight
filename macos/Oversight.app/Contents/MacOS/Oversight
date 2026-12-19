@@ -1,0 +1,88 @@
+#!/bin/bash
+set -euo pipefail
+
+alert() {
+  /usr/bin/osascript -e "display alert \"Oversight\" message \"$1\"" >/dev/null 2>&1 || true
+}
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="${OVERSIGHT_HOME:-${DECK_HOME:-}}"
+if [ -z "$ROOT" ]; then
+  ROOT="$(cd "$HERE/../../../.." && pwd)"
+fi
+
+if [ ! -f "$ROOT/package.json" ]; then
+  alert "Keep Oversight.app inside the Oversight folder, then open it again."
+  exit 1
+fi
+
+RUNTIME="$HOME/Library/Application Support/Oversight/node"
+NODE_VERSION="v22.24.0"
+ARCH="$(uname -m)"
+if [ "$ARCH" = "arm64" ]; then
+  NODE_ARCH="darwin-arm64"
+else
+  NODE_ARCH="darwin-x64"
+fi
+
+ensure_node() {
+  if [ -x "$RUNTIME/bin/node" ] && [ -x "$RUNTIME/bin/npm" ]; then
+    return 0
+  fi
+  alert "Oversight is preparing its own runtime. This happens once."
+  mkdir -p "$RUNTIME"
+  TMP="$(mktemp -d)"
+  URL="https://nodejs.org/dist/${NODE_VERSION}/node-${NODE_VERSION}-${NODE_ARCH}.tar.gz"
+  if ! curl -fsSL "$URL" -o "$TMP/node.tgz"; then
+    alert "Oversight could not download its runtime. Check the network and open it again."
+    exit 1
+  fi
+  tar -xzf "$TMP/node.tgz" -C "$TMP"
+  rm -rf "$RUNTIME"
+  mv "$TMP/node-${NODE_VERSION}-${NODE_ARCH}" "$RUNTIME"
+  rm -rf "$TMP"
+}
+
+ensure_node
+export PATH="$RUNTIME/bin:/usr/bin:/bin:$PATH"
+
+LOG_DIR="$HOME/Library/Logs"
+mkdir -p "$LOG_DIR"
+LOG="$LOG_DIR/Oversight.log"
+PORT=4317
+URL="http://127.0.0.1:${PORT}"
+
+cd "$ROOT"
+
+if [ ! -d node_modules ] || [ ! -d .next ]; then
+  alert "Oversight is getting ready. The first open can take a minute."
+  if [ ! -d node_modules ]; then
+    if ! npm install >>"$LOG" 2>&1; then
+      alert "Oversight could not install. See Library/Logs/Oversight.log."
+      exit 1
+    fi
+  fi
+  if ! npm run build >>"$LOG" 2>&1; then
+    alert "Oversight could not build. See Library/Logs/Oversight.log."
+    exit 1
+  fi
+fi
+
+if ! curl -sf "$URL" >/dev/null 2>&1; then
+  nohup npm run start -- -H 127.0.0.1 -p "$PORT" >>"$LOG" 2>&1 &
+  echo $! >"$ROOT/.oversight-server.pid"
+  ready=0
+  for _ in $(seq 1 80); do
+    if curl -sf "$URL" >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    sleep 0.5
+  done
+  if [ "$ready" -ne 1 ]; then
+    alert "Oversight did not start. See Library/Logs/Oversight.log."
+    exit 1
+  fi
+fi
+
+/usr/bin/open "$URL"

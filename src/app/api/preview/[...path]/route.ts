@@ -31,7 +31,7 @@ export async function GET(
 ) {
   const roots = await allowedRoots();
   if (roots.length === 0) {
-    return new Response("Local preview is only available when Deck can see your folders.", { status: 404 });
+    return new Response("Local preview is only available when Oversight can see your folders.", { status: 404 });
   }
 
   const parts = (await context.params).path ?? [];

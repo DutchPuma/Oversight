@@ -90,7 +90,7 @@ export async function addLocation(input: {
 }): Promise<{ location: WorkspaceLocation } | { error: string; status: number }> {
   if (isPublishedHost()) {
     return {
-      error: "This hosted Deck cannot see disks on your computer. Choose the folder in the browser instead.",
+      error: "This hosted Oversight cannot see disks on your computer. Choose the folder in the browser instead.",
       status: 400,
     };
   }
@@ -100,9 +100,9 @@ export async function addLocation(input: {
   if ("error" in resolved) return { error: resolved.error, status: 400 };
 
   const existing = await listSavedLocations();
-  if (existing.length >= 20) return { error: "Deck can keep 20 added locations.", status: 400 };
+  if (existing.length >= 20) return { error: "Oversight can keep 20 added locations.", status: 400 };
   if (existing.some((row) => row.path === resolved.path)) {
-    return { error: "That location is already in Deck.", status: 400 };
+    return { error: "That location is already in Oversight.", status: 400 };
   }
 
   const name = (input.name?.trim() || path.basename(resolved.path) || "Location").slice(0, 80);

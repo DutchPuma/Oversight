@@ -153,7 +153,7 @@ export function LocationsDialog({
         <DialogHeader>
           <DialogTitle>Locations</DialogTitle>
           <DialogDescription className="text-white/60">
-            Add the folders, external drives, and network shares Deck should map. If a drive is unplugged, its projects stay in the room until it comes back. Secret-looking files stay hidden.
+            Add the folders, external drives, and network shares Oversight should map. If a drive is unplugged, its projects stay in the room until it comes back. Secret-looking files stay hidden.
           </DialogDescription>
         </DialogHeader>
 
@@ -209,7 +209,7 @@ export function LocationsDialog({
           </form>
         ) : (
           <p className="text-xs text-white/50">
-            This hosted Deck cannot read your disks directly. Choose the folder, drive, or mounted share in the browser.
+            This hosted Oversight cannot read your disks directly. Choose the folder, drive, or mounted share in the browser.
           </p>
         )}
 

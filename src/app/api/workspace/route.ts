@@ -49,8 +49,8 @@ export async function GET() {
 
   if (liveProjects.length > 0 || liveLoose.length > 0 || offlineProjects.length > 0 || offlineLoose.length > 0) {
     mode = "local";
-    projects = [...liveProjects, ...offlineProjects].slice(0, 100);
-    loose = [...liveLoose, ...offlineLoose].slice(0, 60);
+    projects = [...liveProjects, ...offlineProjects].slice(0, 160);
+    loose = [...liveLoose, ...offlineLoose].slice(0, 80);
   }
 
   projects = projects.map((project) => {
