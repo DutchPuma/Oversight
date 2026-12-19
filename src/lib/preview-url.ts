@@ -1,4 +1,9 @@
-export function previewUrl(localPath: string | undefined, roots: string[]): string | null {
+import type { PreviewFile } from "@/lib/types";
+
+export function previewUrl(file: PreviewFile | undefined, roots: string[]): string | null {
+  if (!file) return null;
+  if (file.previewUrl) return file.previewUrl;
+  const localPath = file.localPath;
   if (!localPath) return null;
   const index = roots.findIndex((root) => localPath === root || localPath.startsWith(`${root}/`));
   if (index < 0) return null;

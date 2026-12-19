@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { GameStage } from "@/components/workspace/game-stage";
+import { LocationsDialog } from "@/components/workspace/locations-dialog";
 import { ModelStage } from "@/components/workspace/model-stage";
 import { MusicStage } from "@/components/workspace/music-stage";
 import { SpatialRoom } from "@/components/workspace/spatial-room";
@@ -10,8 +11,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { scanBrowserLibrary } from "@/lib/browser-library";
 import { previewUrl } from "@/lib/preview-url";
-import type { PreviewFile, Project, ProjectKind, ProjectStatus, WorkspacePayload } from "@/lib/types";
+import type { PreviewFile, Project, ProjectKind, ProjectStatus, WorkspaceLocation, WorkspacePayload } from "@/lib/types";
 
 const KINDS: { id: "all" | ProjectKind; label: string }[] = [
   { id: "all", label: "All" },
@@ -45,6 +47,24 @@ export function WorkspaceApp() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveOk, setSaveOk] = useState(false);
+  const [locationsOpen, setLocationsOpen] = useState(false);
+
+  async function loadWorkspace(preferId?: string | null) {
+    const res = await fetch("/api/workspace");
+    if (!res.ok) throw new Error("Deck could not load the project map.");
+    const payload = (await res.json()) as WorkspacePayload;
+    const browser = await scanBrowserLibrary().catch(() => ({ locations: [], projects: [], loose: [] }));
+    const merged = mergeBrowser(payload, browser);
+    setData(merged);
+    setError(null);
+    const keep = preferId ?? selectedId;
+    const current = merged.projects.find((project) => project.id === keep) ?? merged.projects[0] ?? null;
+    setSelectedId(current?.id ?? null);
+    if (current) {
+      setWhyDraft(current.whyHere);
+      setStatusDraft(current.status);
+    }
+  }
 
   useEffect(() => {
     let alive = true;
@@ -53,10 +73,12 @@ export function WorkspaceApp() {
         if (!res.ok) throw new Error("Deck could not load the project map.");
         return (await res.json()) as WorkspacePayload;
       })
-      .then((payload) => {
+      .then(async (payload) => {
+        const browser = await scanBrowserLibrary().catch(() => ({ locations: [], projects: [], loose: [] }));
         if (!alive) return;
-        setData(payload);
-        const first = payload.projects[0];
+        const merged = mergeBrowser(payload, browser);
+        setData(merged);
+        const first = merged.projects[0];
         setSelectedId(first?.id ?? null);
         if (first) {
           setWhyDraft(first.whyHere);
@@ -178,9 +200,12 @@ export function WorkspaceApp() {
           <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Walk the work</h1>
           <p className="mt-1 max-w-md text-xs text-white/55">
             {data.mode === "local"
-              ? `Live folders: ${data.roots.join(", ")}`
-              : "Catalog mode: project map from your Mac. Real file playback starts when Deck runs where the files live."}
+              ? `Live locations: ${data.roots.join(", ") || "chosen in this browser"}`
+              : "Sample room. Add a folder, external drive, or network share to map your own work."}
           </p>
+          <Button type="button" size="sm" className="mt-3" onClick={() => setLocationsOpen(true)}>
+            Locations
+          </Button>
         </div>
         <div className="deck-hud pointer-events-auto flex w-full flex-col gap-2 rounded-2xl p-3 md:w-80">
           <Input
@@ -231,7 +256,11 @@ export function WorkspaceApp() {
               <LooseList files={data.loose} />
             </div>
           ) : visible.length === 0 ? (
-            <div className="deck-hud pointer-events-auto rounded-2xl p-6 text-white/60">No projects match that filter.</div>
+            <div className="deck-hud pointer-events-auto rounded-2xl p-6 text-white/60">
+              {data.projects.length === 0
+                ? "This room is empty. Add a folder, drive, or network share to place projects here."
+                : "No projects match that filter."}
+            </div>
           ) : (
             <div className="flex h-full flex-col justify-end">
               <div className="pointer-events-auto flex gap-2 overflow-x-auto pb-1">
@@ -276,8 +305,37 @@ export function WorkspaceApp() {
           )}
         </aside>
       </div>
+
+      <LocationsDialog
+        open={locationsOpen}
+        onOpenChange={setLocationsOpen}
+        locations={data.locations}
+        serverScan={data.serverScan}
+        onChanged={async () => {
+          await loadWorkspace(selectedId);
+        }}
+      />
     </main>
   );
+}
+
+function mergeBrowser(
+  payload: WorkspacePayload,
+  browser: { locations: WorkspaceLocation[]; projects: Project[]; loose: PreviewFile[] },
+): WorkspacePayload {
+  if (browser.locations.length === 0) {
+    return { ...payload, locations: payload.locations ?? [] };
+  }
+  const serverProjects = payload.mode === "local" ? payload.projects : [];
+  const serverLoose = payload.mode === "local" ? payload.loose : [];
+  return {
+    ...payload,
+    mode: "local",
+    roots: [...payload.roots, ...browser.locations.filter((location) => location.status === "ready").map((location) => location.name)],
+    projects: [...serverProjects, ...browser.projects],
+    loose: [...serverLoose, ...browser.loose].slice(0, 40),
+    locations: [...(payload.locations ?? []), ...browser.locations],
+  };
 }
 
 function LooseList({ files }: { files: PreviewFile[] }) {
@@ -287,7 +345,7 @@ function LooseList({ files }: { files: PreviewFile[] }) {
   return (
     <div className="deck-hud divide-y divide-white/10 rounded-2xl">
       {files.map((file) => (
-        <div key={file.name} className="flex flex-col gap-1 p-4 md:flex-row md:items-center md:justify-between">
+        <div key={`${file.localPath ?? file.previewUrl ?? file.name}`} className="flex flex-col gap-1 p-4 md:flex-row md:items-center md:justify-between">
           <div>
             <p className="font-medium">{file.name}</p>
             <p className="text-sm text-white/55">{file.why}</p>
@@ -323,7 +381,7 @@ function QuickLook({
   onSave: () => void;
 }) {
   const previewFile = project.files.find((file) => file.localPath && ["html", "audio", "video", "model", "image"].includes(file.kind));
-  const src = previewUrl(previewFile?.localPath, rootPaths);
+  const src = previewUrl(previewFile, rootPaths);
 
   return (
     <>

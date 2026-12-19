@@ -1,12 +1,15 @@
+import path from "node:path";
 import { catalogLoose, catalogProjects } from "@/lib/catalog";
 import { sql } from "@/lib/db";
-import { existingRoots, scanRoots } from "@/lib/scan";
+import { allowedRoots, describeLocations } from "@/lib/locations";
+import { scanRoots } from "@/lib/scan";
 import type { Project, WorkspacePayload } from "@/lib/types";
 
 type NoteRow = { project_id: string; why: string; status: string };
 
 export async function GET() {
-  const roots = await existingRoots();
+  const roots = await allowedRoots();
+  const described = await describeLocations();
   const notes = await sql<NoteRow>("select project_id, why, status from project_notes").catch(() => []);
   const noteMap = new Map(notes.map((n) => [n.project_id, n]));
 
@@ -16,11 +19,9 @@ export async function GET() {
 
   if (roots.length > 0) {
     const scanned = await scanRoots(roots);
-    if (scanned.projects.length > 0 || scanned.loose.length > 0) {
-      mode = "local";
-      projects = mergeProjects(catalogProjects, scanned.projects);
-      loose = scanned.loose.length > 0 ? scanned.loose : catalogLoose;
-    }
+    mode = "local";
+    projects = scanned.projects;
+    loose = scanned.loose;
   }
 
   projects = projects.map((project) => {
@@ -35,38 +36,13 @@ export async function GET() {
 
   const payload: WorkspacePayload = {
     mode,
-    roots: roots.map((root) => root.split("/").slice(-1)[0] ?? root),
+    roots: roots.map((root) => path.basename(root) || root),
     rootPaths: roots,
     projects,
     loose,
     scannedAt: new Date().toISOString(),
+    locations: described.locations,
+    serverScan: described.serverScan,
   };
   return Response.json(payload);
-}
-
-function mergeProjects(catalog: Project[], scanned: Project[]): Project[] {
-  const used = new Set<string>();
-  const merged = catalog.map((item) => {
-    const match = scanned.find((scan) => namesMatch(item, scan));
-    if (!match) return item;
-    used.add(match.id);
-    return {
-      ...item,
-      location: match.location,
-      updated: match.updated,
-      files: match.files.length > 0 ? match.files : item.files,
-      source: "scan" as const,
-    };
-  });
-  for (const scan of scanned) {
-    if (!used.has(scan.id)) merged.push(scan);
-  }
-  return merged;
-}
-
-function namesMatch(catalog: Project, scan: Project): boolean {
-  const a = catalog.name.toLowerCase();
-  const b = scan.name.toLowerCase();
-  const loc = catalog.location.toLowerCase();
-  return b.includes(a) || a.includes(b) || loc.includes(b);
 }

@@ -1,6 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { existingRoots, isSecretName, resolveSafePath } from "@/lib/scan";
+import { allowedRoots } from "@/lib/locations";
+import { isSecretName, resolveSafePath } from "@/lib/scan";
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -28,7 +29,7 @@ export async function GET(
   _request: Request,
   context: { params: Promise<{ path: string[] }> },
 ) {
-  const roots = await existingRoots();
+  const roots = await allowedRoots();
   if (roots.length === 0) {
     return new Response("Local preview is only available when Deck can see your folders.", { status: 404 });
   }
@@ -44,12 +45,12 @@ export async function GET(
   }
 
   const requested = path.join(roots[rootIndex], ...relative);
-  const safe = resolveSafePath(roots, requested);
+  const safe = await resolveSafePath(roots, requested);
   if (!safe) {
     return new Response("Not found", { status: 404 });
   }
 
-  const info = await stat(safe).catch(() => null);
+  const info = await stat(/* turbopackIgnore: true */ safe).catch(() => null);
   if (!info || !info.isFile() || info.size > 80 * 1024 * 1024) {
     return new Response("Not found", { status: 404 });
   }
@@ -60,7 +61,7 @@ export async function GET(
     return new Response("This file type is not previewed.", { status: 415 });
   }
 
-  const data = await readFile(safe);
+  const data = await readFile(/* turbopackIgnore: true */ safe);
   return new Response(data, {
     headers: {
       "content-type": type,
