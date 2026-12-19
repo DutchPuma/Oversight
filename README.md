@@ -10,7 +10,11 @@ Oversight is a spatial workspace for the projects on your machine. Projects sit 
 - Keep projects visible when a drive or network share is disconnected
 - See projects changed today or this week at the front of the room
 - Get a suggested home for a loose file, then confirm it. Oversight records the link and leaves the file where it is
-- Open Quick Look, click a file to preview it, then use **Show in Finder** to jump to the real folder
+- Open Quick Look, click a file to preview the real game, master, model, or video
+- Use **Continue** to open the project in the app that made it
+- See related games, masters, models, and cuts beside the selected project
+- Watch Downloads as an inbox: new loose files show up, with a suggested home
+- Open Oversight in its own Mac window
 - Drag to look around the room, and scroll to move closer
 - Read and edit why a project sits where it does
 
@@ -18,7 +22,7 @@ Oversight is a spatial workspace for the projects on your machine. Projects sit 
 
 On a Mac, open `macos/Oversight.app`, or double-click `Open Oversight.command`.
 
-Oversight brings its own runtime. The first open downloads that runtime if needed, prepares the app, and then opens it. Later opens start straight away. Because it runs on the Mac, Oversight can see local folders, mounted drives, and network shares.
+Oversight brings its own runtime. The first open downloads that runtime if needed, prepares the app, and then opens it in its own window. Later opens start straight away. Because it runs on the Mac, Oversight can see local folders, mounted drives, and network shares.
 
 Keep `Oversight.app` inside this folder. If you move the app, set `OVERSIGHT_HOME` to this folder before opening it.
 

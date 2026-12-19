@@ -231,24 +231,53 @@ async function walkFolder(
 }
 
 async function listPreviewFiles(rootReal: string, folder: string): Promise<PreviewFile[]> {
-  const children = await readdir(/* turbopackIgnore: true */ folder, { withFileTypes: true }).catch(() => []);
   const files: PreviewFile[] = [];
-  for (const child of children.slice(0, 24)) {
+  await collectPreviewFiles(rootReal, folder, "", 0, files);
+  return files;
+}
+
+async function collectPreviewFiles(
+  rootReal: string,
+  folder: string,
+  prefix: string,
+  depth: number,
+  files: PreviewFile[],
+) {
+  if (files.length >= 40) return;
+  const children = await readdir(/* turbopackIgnore: true */ folder, { withFileTypes: true }).catch(() => []);
+  for (const child of children.slice(0, 40)) {
+    if (files.length >= 40) return;
     if (child.name.startsWith(".") || SKIP_NAMES.has(child.name) || isSecretName(child.name)) continue;
     const childPath = path.join(/* turbopackIgnore: true */ folder, child.name);
     const childSafe = await insideRoot(rootReal, childPath);
     if (!childSafe) continue;
+    if (child.isDirectory()) {
+      if (depth < 1) await collectPreviewFiles(rootReal, childSafe, prefix ? `${prefix}/${child.name}` : child.name, depth + 1, files);
+      continue;
+    }
     const childInfo = await stat(/* turbopackIgnore: true */ childSafe).catch(() => null);
-    const kind = kindFromName(child.name, child.isDirectory());
+    const kind = kindFromName(child.name, false);
+    const name = prefix ? `${prefix}/${child.name}` : child.name;
     files.push({
-      name: child.name,
+      name,
       kind,
       why: whyFor(kind, child.name),
       localPath: childSafe,
       updated: childInfo?.mtime.toISOString().slice(0, 10),
     });
   }
-  return files;
+}
+
+function rankPreviewFiles(files: PreviewFile[]): PreviewFile[] {
+  const rank = (file: PreviewFile) => {
+    if (file.kind === "html") return 0;
+    if (file.kind === "audio") return 1;
+    if (file.kind === "video") return 2;
+    if (file.kind === "model") return 3;
+    if (file.kind === "image") return 4;
+    return 5;
+  };
+  return [...files].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 
 async function childDirectories(rootReal: string, folder: string): Promise<string[]> {
@@ -287,7 +316,7 @@ function makeProject(
     status: "active",
     location: place,
     updated: mtime.toISOString().slice(0, 10),
-    files: files.slice(0, 8),
+    files: rankPreviewFiles(files).slice(0, 12),
     source: "scan",
     availability: "ready",
     folderPath: safe,

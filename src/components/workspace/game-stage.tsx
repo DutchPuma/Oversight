@@ -77,7 +77,7 @@ export function GameStage({ title, src }: { title: string; src?: string | null }
       <iframe
         title={`${title} preview`}
         src={src}
-        className="h-full w-full max-w-full rounded-xl border border-cyan-300/20 bg-black"
+        className="h-[280px] w-full max-w-full rounded-xl border border-cyan-300/20 bg-white"
         sandbox="allow-scripts allow-same-origin allow-pointer-lock"
       />
     );

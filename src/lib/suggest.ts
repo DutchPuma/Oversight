@@ -70,7 +70,7 @@ export function withSuggestions(files: PreviewFile[], projects: Project[]): Prev
   }));
 }
 
-function tokens(value: string): string[] {
+export function tokens(value: string): string[] {
   return value
     .toLowerCase()
     .split(/[^a-z0-9]+/i)

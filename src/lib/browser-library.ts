@@ -175,7 +175,7 @@ async function walkBrowserFolder(
           status: "active",
           location: place,
           updated: newestDay(files) ?? dayFromMs(Date.now()),
-          files: files.slice(0, 8),
+          files: rankBrowserFiles(files).slice(0, 12),
           source: "scan",
           availability: "ready",
         });
@@ -260,6 +260,18 @@ function dayFromMs(value: number): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+function rankBrowserFiles(files: PreviewFile[]): PreviewFile[] {
+  const rank = (file: PreviewFile) => {
+    if (file.kind === "html") return 0;
+    if (file.kind === "audio") return 1;
+    if (file.kind === "video") return 2;
+    if (file.kind === "model") return 3;
+    if (file.kind === "image") return 4;
+    return 5;
+  };
+  return [...files].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 
 function previewable(kind: PreviewFile["kind"]): boolean {

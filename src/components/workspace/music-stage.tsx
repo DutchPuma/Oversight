@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 
-export function MusicStage({ title, src }: { title: string; src?: string | null }) {
+export function MusicStage({ title, src, demo = false }: { title: string; src?: string | null; demo?: boolean }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [playing, setPlaying] = useState(false);
-  const source = src || "/previews/deck-pulse.wav";
+  const source = src || (demo ? "/previews/deck-pulse.wav" : "");
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -57,7 +57,8 @@ export function MusicStage({ title, src }: { title: string; src?: string | null 
         </Button>
       </div>
       <audio ref={audioRef} src={source} onEnded={() => setPlaying(false)} preload="metadata" />
-      {!src ? <p className="text-xs text-white/45">Interface loop. The real master plays when Oversight can see the WAV.</p> : null}
+      {!src && demo ? <p className="text-xs text-white/45">Interface loop. The real master plays when Oversight can see the WAV.</p> : null}
+      {!src && !demo ? <p className="text-xs text-white/45">This file cannot play in the browser. Use Continue to open it in the music app.</p> : null}
     </div>
   );
 }

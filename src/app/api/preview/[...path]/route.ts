@@ -21,8 +21,11 @@ const TYPES: Record<string, string> = {
   ".m4a": "audio/mp4",
   ".mp4": "video/mp4",
   ".webm": "video/webm",
+  ".mov": "video/quicktime",
   ".glb": "model/gltf-binary",
   ".gltf": "model/gltf+json",
+  ".wasm": "application/wasm",
+  ".txt": "text/plain; charset=utf-8",
 };
 
 export async function GET(
@@ -62,10 +65,28 @@ export async function GET(
   }
 
   const data = await readFile(/* turbopackIgnore: true */ safe);
+  if (ext === ".html" || ext === ".htm") {
+    const folder = relative.slice(0, -1).map((part) => encodeURIComponent(part)).join("/");
+    const base = `/api/preview/${rootIndex}/${folder ? `${folder}/` : ""}`;
+    const html = withBase(data.toString("utf8"), base);
+    return new Response(html, {
+      headers: {
+        "content-type": type,
+        "cache-control": "no-store",
+      },
+    });
+  }
   return new Response(data, {
     headers: {
       "content-type": type,
       "cache-control": "no-store",
     },
   });
+}
+
+function withBase(html: string, base: string): string {
+  const tag = `<base href="${base}">`;
+  if (/<base\s/i.test(html)) return html;
+  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (match) => `${match}${tag}`);
+  return `${tag}${html}`;
 }

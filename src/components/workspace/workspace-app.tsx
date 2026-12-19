@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { scanBrowserLibrary } from "@/lib/browser-library";
 import { previewUrl } from "@/lib/preview-url";
 import { freshCounts, recencyLabel, recencyOf, sortByRecency } from "@/lib/recency";
+import { browserPlayable, relatedProjects } from "@/lib/relations";
 import { fileKeyFor, withSuggestions } from "@/lib/suggest";
 import type { PreviewFile, Project, ProjectKind, ProjectStatus, WorkspaceLocation, WorkspacePayload } from "@/lib/types";
 
@@ -53,6 +54,8 @@ export function WorkspaceApp() {
   const [saveOk, setSaveOk] = useState(false);
   const [locationsOpen, setLocationsOpen] = useState(false);
   const [revealError, setRevealError] = useState<string | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
+  const [inboxSeen, setInboxSeen] = useState<string[]>(readInboxSeen);
   const [homeBusy, setHomeBusy] = useState<string | null>(null);
   const [homeError, setHomeError] = useState<string | null>(null);
 
@@ -122,6 +125,7 @@ export function WorkspaceApp() {
     setSaveError(null);
     setSaveOk(false);
     setRevealError(null);
+    setOpenError(null);
   }
 
   function projectsFor(nextKind: "all" | ProjectKind, nextQuery: string) {
@@ -208,6 +212,20 @@ export function WorkspaceApp() {
     if (!res.ok) setRevealError(payload?.error ?? "Finder could not open that folder.");
   }
 
+  async function continueSelected(fileName: string | null) {
+    if (!selected) return;
+    const target = continuePath(selected, fileName);
+    if (!target) return;
+    setOpenError(null);
+    const res = await fetch("/api/open", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: target }),
+    });
+    const payload = (await res.json().catch(() => null)) as { error?: string } | null;
+    if (!res.ok) setOpenError(payload?.error ?? "That project could not be opened.");
+  }
+
   async function confirmHome(file: PreviewFile) {
     if (!file.suggestion) return;
     const key = fileKeyFor(file);
@@ -281,6 +299,9 @@ export function WorkspaceApp() {
           <p className="mt-1 text-xs text-cyan-100/80">
             {fresh.today} today · {fresh.week} this week, at the front of the room.
           </p>
+          <p className="mt-1 text-xs text-white/55">
+            {inboxToday(data.loose)} new in the inbox today · {unseenInbox(data.loose, inboxSeen)} not opened yet.
+          </p>
           <Button type="button" size="sm" className="mt-3" onClick={() => setLocationsOpen(true)}>
             Locations
           </Button>
@@ -308,6 +329,11 @@ export function WorkspaceApp() {
             onClick={() => {
               setKind(item.id);
               keepSelectionVisible(item.id, query);
+              if (item.id === "loose" && data) {
+                const keys = data.loose.map((file) => fileKeyFor(file));
+                setInboxSeen(keys);
+                window.localStorage.setItem("oversight-inbox-seen", JSON.stringify(keys));
+              }
             }}
             className={`deck-chip pointer-events-auto shrink-0 whitespace-nowrap rounded-full border px-3 py-2 text-sm transition ${
               kind === item.id
@@ -334,7 +360,7 @@ export function WorkspaceApp() {
           {kind === "loose" ? (
             <div className="pointer-events-auto">
               <LooseList
-                files={data.loose}
+                files={sortInbox(data.loose)}
                 busyKey={homeBusy}
                 error={homeError}
                 onConfirm={(file) => void confirmHome(file)}
@@ -388,6 +414,8 @@ export function WorkspaceApp() {
               saveError={saveError}
               saveOk={saveOk}
               revealError={revealError}
+              openError={openError}
+              related={relatedProjects(selected, data.projects)}
               onWhy={(value) => {
                 setWhyDraft(value);
                 setSaveOk(false);
@@ -395,6 +423,8 @@ export function WorkspaceApp() {
               onStatus={setStatusDraft}
               onSave={() => void saveNote()}
               onReveal={() => void revealSelected()}
+              onContinue={(fileName) => void continueSelected(fileName)}
+              onOpenRelated={(project) => selectProject(project)}
             />
           ) : (
             <p className="text-white/60">Pick an object in the room to open Quick Look.</p>
@@ -413,6 +443,45 @@ export function WorkspaceApp() {
       />
     </main>
   );
+}
+
+function readInboxSeen(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const stored = JSON.parse(window.localStorage.getItem("oversight-inbox-seen") ?? "[]") as unknown;
+    if (!Array.isArray(stored)) return [];
+    return stored.filter((item): item is string => typeof item === "string");
+  } catch {
+    return [];
+  }
+}
+
+function todayStamp(): string {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
+function inboxToday(files: PreviewFile[]): number {
+  const today = todayStamp();
+  return files.filter((file) => file.updated === today).length;
+}
+
+function unseenInbox(files: PreviewFile[], seen: string[]): number {
+  const known = new Set(seen);
+  return files.filter((file) => !known.has(fileKeyFor(file))).length;
+}
+
+function sortInbox(files: PreviewFile[]): PreviewFile[] {
+  return [...files].sort((a, b) => (b.updated ?? "").localeCompare(a.updated ?? "") || a.name.localeCompare(b.name));
+}
+
+function continuePath(project: Project, fileName: string | null): string | null {
+  const chosen = project.files.find((file) => file.name === fileName);
+  if (chosen?.localPath) return chosen.localPath;
+  const launch = project.files.find((file) => /(^|\/)index\.html?$/i.test(file.name) || /\.(logicx|flp|als)$/i.test(file.name));
+  return launch?.localPath ?? project.folderPath ?? null;
 }
 
 function mergeBrowser(
@@ -469,7 +538,10 @@ function LooseList({
         return (
           <div key={key} className="flex flex-col gap-3 p-4 md:flex-row md:items-center md:justify-between">
             <div className="min-w-0">
-              <p className="font-medium">{file.name}</p>
+              <p className="font-medium">
+                {file.name}
+                {file.updated === todayStamp() ? <span className="ml-2 text-xs text-cyan-200">New today</span> : null}
+              </p>
               <p className="text-sm text-white/55">{file.why}</p>
               {file.availability === "offline" ? (
                 <p className="mt-1 text-xs text-amber-200">The drive is not connected. This is the last scan.</p>
@@ -511,10 +583,14 @@ function QuickLook({
   saveError,
   saveOk,
   revealError,
+  openError,
+  related,
   onWhy,
   onStatus,
   onSave,
   onReveal,
+  onContinue,
+  onOpenRelated,
 }: {
   project: Project;
   rootPaths: string[];
@@ -525,16 +601,22 @@ function QuickLook({
   saveError: string | null;
   saveOk: boolean;
   revealError: string | null;
+  openError: string | null;
+  related: { project: Project; reason: string }[];
   onWhy: (value: string) => void;
   onStatus: (value: ProjectStatus) => void;
   onSave: () => void;
   onReveal: () => void;
+  onContinue: (fileName: string | null) => void;
+  onOpenRelated: (project: Project) => void;
 }) {
   const [fileName, setFileName] = useState<string | null>(null);
   const previewFile = project.files.find((file) => file.name === fileName) ?? project.files[0];
   const src = project.availability === "offline" ? null : previewUrl(previewFile, rootPaths) ?? previewFile?.previewUrl ?? null;
   const badge = recencyLabel(recencyOf(project.updated));
   const finderReady = canReveal && Boolean(project.folderPath) && project.availability !== "offline";
+  const demo = project.source === "catalog";
+  const playable = Boolean(previewFile && (demo || browserPlayable(previewFile.name, previewFile.kind) || previewFile.previewUrl));
 
   return (
     <>
@@ -556,23 +638,27 @@ function QuickLook({
       ) : null}
 
       <div className="min-h-52 overflow-hidden">
-        {previewFile?.kind === "html" ? (
+        {previewFile?.kind === "html" && (demo || src) ? (
           <div>
             <GameStage title={previewFile.name} src={src} />
             <p className="mt-2 text-xs text-white/55">{previewFile.name}: {previewFile.why}</p>
           </div>
         ) : null}
-        {previewFile?.kind === "audio" ? <MusicStage title={previewFile.name} src={src} /> : null}
-        {previewFile?.kind === "video" ? <VideoStage title={previewFile.name} src={src} /> : null}
-        {previewFile?.kind === "model" ? <ModelStage title={previewFile.name} src={src} /> : null}
+        {previewFile?.kind === "audio" && (demo || src) ? (
+          <MusicStage title={previewFile.name} src={src} demo={demo} />
+        ) : null}
+        {previewFile?.kind === "video" && (demo || src) ? <VideoStage title={previewFile.name} src={src} /> : null}
+        {previewFile?.kind === "model" && (demo || (src && /\.(glb|gltf)$/i.test(previewFile.name))) ? (
+          <ModelStage title={previewFile.name} src={demo ? src : src} />
+        ) : null}
         {previewFile?.kind === "image" && src ? (
           // Preview URLs are local blob or same-origin routes, so a plain image tag is the right fit.
           // eslint-disable-next-line @next/next/no-img-element
           <img src={src} alt={previewFile.name} className="max-h-64 w-full rounded-xl object-contain" />
         ) : null}
-        {!previewFile || !["html", "audio", "video", "model", "image"].includes(previewFile.kind) || (previewFile.kind === "image" && !src) ? (
+        {!previewFile || !playable || !["html", "audio", "video", "model", "image"].includes(previewFile.kind) || (previewFile.kind === "image" && !src) || (previewFile.kind === "model" && !demo && !(src && /\.(glb|gltf)$/i.test(previewFile.name))) || ((previewFile.kind === "html" || previewFile.kind === "video" || previewFile.kind === "audio") && !demo && !src) ? (
           <div className="grid min-h-40 place-items-center rounded-xl border border-white/10 bg-black/40 p-6 text-center text-sm text-white/60">
-            {previewFile ? `${previewFile.name} is selected. ${previewFile.why}` : "This project has no previewable file yet."}
+            {previewFile ? `${previewFile.name} is selected. ${previewFile.why} Continue opens it in the app that made it.` : "This project has no previewable file yet."}
           </div>
         ) : null}
       </div>
@@ -580,9 +666,15 @@ function QuickLook({
       {project.unfinished ? <p className="text-sm text-amber-200/90">{project.unfinished}</p> : null}
 
       <div className="space-y-2">
-        <Button type="button" variant="outline" disabled={!finderReady} onClick={onReveal}>
-          Show in Finder
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" disabled={!finderReady} onClick={() => onContinue(fileName)}>
+            Continue
+          </Button>
+          <Button type="button" variant="outline" disabled={!finderReady} onClick={onReveal}>
+            Show in Finder
+          </Button>
+        </div>
+        {openError ? <p className="text-sm text-rose-300">{openError}</p> : null}
         {!canReveal ? (
           <p className="text-xs text-white/45">Show in Finder works when Oversight is open as the Mac app on the computer that holds the files.</p>
         ) : project.availability === "offline" ? (
@@ -592,6 +684,25 @@ function QuickLook({
         ) : null}
         {revealError ? <p className="text-sm text-rose-300">{revealError}</p> : null}
       </div>
+
+      {related.length > 0 ? (
+        <div>
+          <p className="text-xs uppercase tracking-[0.25em] text-white/40">Related work</p>
+          <div className="mt-2 flex flex-col gap-2">
+            {related.map((item) => (
+              <button
+                key={item.project.id}
+                type="button"
+                onClick={() => onOpenRelated(item.project)}
+                className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-left"
+              >
+                <span className="text-sm">{item.project.name}</span>
+                <p className="text-xs text-white/50">{item.reason}</p>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       <div className="space-y-2">
         <p className="text-xs uppercase tracking-[0.25em] text-white/40">Why it is here</p>

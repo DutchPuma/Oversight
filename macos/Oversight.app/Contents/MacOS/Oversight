@@ -85,4 +85,20 @@ if ! curl -sf "$URL" >/dev/null 2>&1; then
   fi
 fi
 
+WINDOW_DIR="$HOME/Library/Application Support/Oversight"
+WINDOW_BIN="$WINDOW_DIR/OversightWindow"
+WINDOW_SRC="$ROOT/macos/OversightWindow.swift"
+mkdir -p "$WINDOW_DIR"
+
+if [ -f "$WINDOW_SRC" ] && command -v swiftc >/dev/null 2>&1; then
+  if [ ! -x "$WINDOW_BIN" ] || [ "$WINDOW_SRC" -nt "$WINDOW_BIN" ]; then
+    if ! swiftc -O "$WINDOW_SRC" -o "$WINDOW_BIN" -framework Cocoa -framework WebKit >>"$LOG" 2>&1; then
+      alert "Oversight could not build its window. It will open in the browser instead."
+      /usr/bin/open "$URL"
+      exit 0
+    fi
+  fi
+  exec "$WINDOW_BIN" "$URL"
+fi
+
 /usr/bin/open "$URL"
