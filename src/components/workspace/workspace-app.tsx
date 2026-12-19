@@ -206,7 +206,7 @@ export function WorkspaceApp() {
               setKind(item.id);
               keepSelectionVisible(item.id, query);
             }}
-            className={`pointer-events-auto rounded-full border px-3 py-2 text-sm transition ${
+            className={`deck-chip pointer-events-auto rounded-full border px-3 py-2 text-sm transition ${
               kind === item.id
                 ? "border-cyan-300/60 bg-cyan-300/15 text-cyan-100"
                 : "border-white/10 bg-black/30 text-white/70 hover:border-white/25"
@@ -217,7 +217,7 @@ export function WorkspaceApp() {
         ))}
       </nav>
 
-      <div className="relative z-0 mx-4 h-[52vh] overflow-hidden rounded-2xl border border-white/10 lg:absolute lg:inset-y-0 lg:left-0 lg:right-[420px] lg:mx-0 lg:h-auto lg:rounded-none lg:border-0">
+      <div className="relative z-0 mx-4 h-[58vh] overflow-hidden rounded-2xl border border-white/10 lg:absolute lg:inset-y-0 lg:left-0 lg:right-[420px] lg:mx-0 lg:h-auto lg:rounded-none lg:border-0">
         {kind === "loose" ? null : <SpatialRoom projects={visible} selectedId={selectedId} onSelect={(id) => {
           const project = visible.find((item) => item.id === id);
           if (project) selectProject(project);
@@ -240,7 +240,7 @@ export function WorkspaceApp() {
                     key={project.id}
                     type="button"
                     onClick={() => selectProject(project)}
-                    className={`deck-hud shrink-0 rounded-full px-3 py-2 text-left text-xs ${
+                    className={`deck-hud deck-chip shrink-0 rounded-full px-3 py-2 text-left text-xs ${
                       selectedId === project.id ? "border-cyan-300/70 text-cyan-100" : "text-white/70"
                     }`}
                   >

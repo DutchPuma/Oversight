@@ -20,6 +20,10 @@ type Slot = {
   group: THREE.Group;
   target: THREE.Vector3;
   label: CSS2DObject;
+  project: Project;
+  canvas: HTMLCanvasElement;
+  texture: THREE.CanvasTexture;
+  halo: THREE.Mesh;
 };
 
 export function SpatialRoom({
@@ -48,8 +52,8 @@ export function SpatialRoom({
     const mountEl = mount;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#04060c");
-    scene.fog = new THREE.FogExp2("#04060c", 0.045);
+    scene.background = new THREE.Color("#03050b");
+    scene.fog = new THREE.FogExp2("#03050b", 0.038);
 
     const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 80);
     camera.position.set(0, 2.4, 8.5);
@@ -65,31 +69,48 @@ export function SpatialRoom({
     labelRenderer.domElement.style.pointerEvents = "none";
     mount.appendChild(labelRenderer.domElement);
 
-    scene.add(new THREE.AmbientLight("#8fb7ff", 0.35));
-    const key = new THREE.PointLight("#5ce1ff", 40, 30);
+    scene.add(new THREE.AmbientLight("#8fb7ff", 0.42));
+    const key = new THREE.PointLight("#5ce1ff", 46, 32);
     key.position.set(0, 6, 4);
     scene.add(key);
-    const rim = new THREE.PointLight("#ff4fd8", 18, 24);
+    const rim = new THREE.PointLight("#ff4fd8", 22, 26);
     rim.position.set(-6, 3, -2);
     scene.add(rim);
+    const warm = new THREE.PointLight("#ffb020", 12, 18);
+    warm.position.set(5, 2, 1);
+    scene.add(warm);
 
     const floor = new THREE.Mesh(
       new THREE.CircleGeometry(18, 64),
-      new THREE.MeshStandardMaterial({ color: "#07101c", metalness: 0.6, roughness: 0.35 }),
+      new THREE.MeshStandardMaterial({ color: "#07101c", metalness: 0.72, roughness: 0.28 }),
     );
     floor.rotation.x = -Math.PI / 2;
     scene.add(floor);
-    const grid = new THREE.GridHelper(28, 28, "#1b4d66", "#0c2230");
+    const grid = new THREE.GridHelper(28, 36, "#1b4d66", "#0c2230");
     grid.position.y = 0.01;
     scene.add(grid);
 
     const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(5.4, 0.015, 8, 80),
-      new THREE.MeshBasicMaterial({ color: "#5ce1ff", transparent: true, opacity: 0.35 }),
+      new THREE.TorusGeometry(5.4, 0.018, 8, 96),
+      new THREE.MeshBasicMaterial({ color: "#5ce1ff", transparent: true, opacity: 0.42 }),
     );
     ring.rotation.x = Math.PI / 2;
     ring.position.y = 0.03;
     scene.add(ring);
+
+    const outerRing = new THREE.Mesh(
+      new THREE.TorusGeometry(7.2, 0.01, 8, 96),
+      new THREE.MeshBasicMaterial({ color: "#ff4fd8", transparent: true, opacity: 0.22 }),
+    );
+    outerRing.rotation.x = Math.PI / 2;
+    outerRing.position.y = 0.04;
+    scene.add(outerRing);
+
+    const particles = makeParticles();
+    scene.add(particles);
+
+    const beams = makeBeams();
+    scene.add(beams);
 
     const slots: Slot[] = [];
     const raycaster = new THREE.Raycaster();
@@ -128,39 +149,62 @@ export function SpatialRoom({
         const row = Math.floor(index / columns);
         const column = index % columns;
         const rowCount = Math.min(columns, count - row * columns);
-        const gap = narrow ? 1.72 : 1.55;
+        const gap = narrow ? 1.72 : 1.62;
         const group = new THREE.Group();
         group.position.set((column - (rowCount - 1) / 2) * gap, 2.55 - row * (narrow ? 0.7 : 0.9), -1.6);
         group.userData.id = project.id;
 
         const color = KIND_COLOR[project.kind];
+        const canvas = document.createElement("canvas");
+        canvas.width = 768;
+        canvas.height = 480;
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.anisotropy = 4;
+        drawPlate(canvas, project, 0, false);
+
+        const side = new THREE.MeshStandardMaterial({
+          color,
+          emissive: color,
+          emissiveIntensity: 0.35,
+          metalness: 0.4,
+          roughness: 0.3,
+        });
+        const face = new THREE.MeshBasicMaterial({ map: texture });
         const body = new THREE.Mesh(
-          new THREE.BoxGeometry(1.28, 0.78, 0.1),
-          new THREE.MeshStandardMaterial({
-            map: makePlateTexture(project.name, project.kind, color),
-            color: "#ffffff",
-            emissive: color,
-            emissiveIntensity: 0.12,
-            metalness: 0.35,
-            roughness: 0.32,
-            transparent: true,
-            opacity: 0.96,
-          }),
+          new THREE.BoxGeometry(1.42, 0.9, 0.14),
+          [side, side, side, side, face, side],
         );
         body.userData.id = project.id;
         group.add(body);
 
         const edge = new THREE.LineSegments(
           new THREE.EdgesGeometry(body.geometry),
-          new THREE.LineBasicMaterial({ color: "#e8fbff", transparent: true, opacity: 0.55 }),
+          new THREE.LineBasicMaterial({ color: "#e8fbff", transparent: true, opacity: 0.7 }),
         );
         edge.userData.id = project.id;
         group.add(edge);
 
+        const halo = new THREE.Mesh(
+          new THREE.PlaneGeometry(1.52, 1.02),
+          new THREE.MeshBasicMaterial({
+            color,
+            transparent: true,
+            opacity: 0.0,
+            depthWrite: false,
+          }),
+        );
+        halo.position.z = -0.08;
+        group.add(halo);
+
         const labelEl = document.createElement("div");
         labelEl.className = "spatial-label";
-        labelEl.style.pointerEvents = "auto";
-        labelEl.innerHTML = `<span>${project.kind}</span><strong>${project.name}</strong>`;
+        labelEl.style.pointerEvents = "none";
+        const kindEl = document.createElement("span");
+        kindEl.textContent = project.kind;
+        const nameEl = document.createElement("strong");
+        nameEl.textContent = project.name;
+        labelEl.append(kindEl, nameEl);
         labelEl.addEventListener("pointerdown", (event) => {
           event.stopPropagation();
           onSelectRef.current(project.id);
@@ -175,6 +219,10 @@ export function SpatialRoom({
           group,
           target: group.position.clone(),
           label,
+          project,
+          canvas,
+          texture,
+          halo,
         });
       });
     }
@@ -210,9 +258,10 @@ export function SpatialRoom({
     renderer.domElement.addEventListener("pointerdown", onPointer);
 
     let raf = 0;
+    let lastPaint = 0;
     const cameraTarget = new THREE.Vector3(0, 2.2, 8.2);
     const lookTarget = new THREE.Vector3(0, 1.2, 0);
-    const tick = () => {
+    const tick = (now: number) => {
       const nextSignature = `${projectsRef.current.map((project) => project.id).join("|")}:${mountEl.clientWidth < 700 ? "n" : "w"}`;
       if (nextSignature !== signature) {
         signature = nextSignature;
@@ -220,35 +269,56 @@ export function SpatialRoom({
         resize();
       }
 
+      const time = now / 1000;
+      const paint = now - lastPaint > 50;
+      if (paint) lastPaint = now;
+
       for (const slot of slots) {
         const isSelected = slot.id === selectedRef.current;
         const lift = isSelected
-          ? new THREE.Vector3(0, mountEl.clientWidth < 700 ? 0.42 : 0.55, 2.3)
+          ? new THREE.Vector3(0, mountEl.clientWidth < 700 ? 0.85 : 0.55, mountEl.clientWidth < 700 ? 1.35 : 2.3)
           : slot.target;
-        slot.group.position.lerp(lift, 0.08);
-        const selectedScale = isSelected ? (mountEl.clientWidth < 700 ? 1.02 : 1.12) : narrowScale(mountEl.clientWidth);
+        const bob = isSelected ? Math.sin(time * 1.6) * 0.03 : Math.sin(time * 1.1 + slot.target.x) * 0.025;
+        slot.group.position.lerp(lift.clone().add(new THREE.Vector3(0, bob, 0)), 0.08);
+        const selectedScale = isSelected ? (mountEl.clientWidth < 700 ? 1.02 : 1.16) : 1;
         slot.group.scale.lerp(new THREE.Vector3(selectedScale, selectedScale, 1), 0.08);
         slot.group.lookAt(camera.position.x, slot.group.position.y, camera.position.z);
         const body = slot.group.children[0];
-        if (body instanceof THREE.Mesh && body.material instanceof THREE.MeshStandardMaterial) {
-          body.material.emissiveIntensity = isSelected ? 0.55 : 0.16;
+        if (body instanceof THREE.Mesh && Array.isArray(body.material)) {
+          for (const material of body.material) {
+            if (material instanceof THREE.MeshStandardMaterial) {
+              material.emissiveIntensity = isSelected ? 0.7 : 0.28;
+            }
+          }
+        }
+        if (slot.halo.material instanceof THREE.MeshBasicMaterial) {
+          slot.halo.material.opacity = isSelected ? 0.28 + Math.sin(time * 3) * 0.08 : 0.08;
+        }
+        if (paint) {
+          drawPlate(slot.canvas, slot.project, time, isSelected);
+          slot.texture.needsUpdate = true;
         }
         slot.label.element.classList.toggle("spatial-label-active", isSelected);
         slot.label.element.style.opacity = "0";
       }
 
       const narrow = mountEl.clientWidth < 700;
-      cameraTarget.set(0, narrow ? 1.45 : 1.85, narrow ? 7.6 : 8.2);
-      lookTarget.set(0, narrow ? 1.15 : 1.35, 0);
+      cameraTarget.set(0, narrow ? 1.42 : 1.85, narrow ? 7.1 : 8.2);
+      lookTarget.set(0, narrow ? 1.18 : 1.35, 0);
       camera.position.lerp(cameraTarget, 0.06);
       camera.lookAt(lookTarget);
-      ring.rotation.z += 0.002;
+      ring.rotation.z += 0.003;
+      outerRing.rotation.z -= 0.0016;
+      particles.rotation.y = time * 0.03;
+      beams.children.forEach((beam, index) => {
+        beam.rotation.z = Math.sin(time * 0.4 + index) * 0.08;
+      });
 
       renderer.render(scene, camera);
       labelRenderer.render(scene, camera);
       raf = requestAnimationFrame(tick);
     };
-    tick();
+    raf = requestAnimationFrame(tick);
 
     return () => {
       cancelAnimationFrame(raf);
@@ -264,10 +334,6 @@ export function SpatialRoom({
   return <div ref={mountRef} className="spatial-room" />;
 }
 
-function narrowScale(width: number) {
-  return width < 700 ? 1 : 1;
-}
-
 function idFromHit(object: THREE.Object3D | null): string | undefined {
   let current = object;
   while (current) {
@@ -277,27 +343,236 @@ function idFromHit(object: THREE.Object3D | null): string | undefined {
   return undefined;
 }
 
-function makePlateTexture(name: string, kind: string, color: string) {
-  const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 320;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    ctx.fillStyle = color;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = "rgba(4, 10, 18, 0.18)";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = "rgba(4, 10, 18, 0.82)";
-    ctx.fillRect(24, 188, 464, 104);
-    ctx.fillStyle = "#041018";
-    ctx.font = "700 32px sans-serif";
-    ctx.fillText(kind.toUpperCase(), 36, 64);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "700 48px sans-serif";
-    const label = name.length > 18 ? `${name.slice(0, 17)}…` : name;
-    ctx.fillText(label, 48, 260);
+function makeParticles() {
+  const count = 280;
+  const positions = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 1) {
+    positions[i * 3] = (Math.random() - 0.5) * 16;
+    positions[i * 3 + 1] = Math.random() * 5.5;
+    positions[i * 3 + 2] = (Math.random() - 0.5) * 12;
   }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  return new THREE.Points(
+    geometry,
+    new THREE.PointsMaterial({ color: "#9be7ff", size: 0.035, transparent: true, opacity: 0.7 }),
+  );
+}
+
+function makeBeams() {
+  const group = new THREE.Group();
+  for (let i = 0; i < 4; i += 1) {
+    const beam = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.08, 6),
+      new THREE.MeshBasicMaterial({
+        color: i % 2 === 0 ? "#5ce1ff" : "#ff4fd8",
+        transparent: true,
+        opacity: 0.08,
+        depthWrite: false,
+      }),
+    );
+    beam.position.set(-4 + i * 2.6, 3, -4.5);
+    group.add(beam);
+  }
+  return group;
+}
+
+function drawPlate(canvas: HTMLCanvasElement, project: Project, time: number, selected: boolean) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const color = KIND_COLOR[project.kind];
+  const w = canvas.width;
+  const h = canvas.height;
+
+  ctx.clearRect(0, 0, w, h);
+  const bg = ctx.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, "#102033");
+  bg.addColorStop(1, "#140c22");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.fillStyle = color;
+  ctx.globalAlpha = 0.22;
+  ctx.fillRect(0, 0, w, h);
+  ctx.globalAlpha = 1;
+
+  drawCorners(ctx, w, h, color);
+  drawKindArt(ctx, project, time, color);
+
+  ctx.fillStyle = "rgba(2, 6, 14, 0.88)";
+  ctx.fillRect(16, 338, w - 32, 124);
+  ctx.fillStyle = color;
+  ctx.fillRect(16, 338, 8, 124);
+
+  ctx.fillStyle = color;
+  ctx.font = "700 22px sans-serif";
+  ctx.fillText(project.kind.toUpperCase(), 40, 374);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "700 42px sans-serif";
+  ctx.fillText(fit(project.name, 20), 40, 424);
+
+  ctx.fillStyle = "rgba(232, 251, 255, 0.86)";
+  ctx.font = "600 20px sans-serif";
+  ctx.fillText(`${project.status}   ${project.files.length} files`, 40, 450);
+  ctx.fillStyle = "rgba(232, 251, 255, 0.62)";
+  ctx.font = "600 18px sans-serif";
+  ctx.fillText(fit(project.location, 34), 280, 450);
+
+  if (selected) {
+    const scan = ((time * 80) % (h + 40)) - 20;
+    ctx.fillStyle = "rgba(255,255,255,0.08)";
+    ctx.fillRect(0, scan, w, 10);
+  }
+}
+
+function drawCorners(ctx: CanvasRenderingContext2D, w: number, h: number, color: string) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  const marks: Array<[number, number, number, number]> = [
+    [16, 16, 42, 16],
+    [16, 16, 16, 42],
+    [w - 16, 16, w - 42, 16],
+    [w - 16, 16, w - 16, 42],
+    [16, h - 16, 42, h - 16],
+    [16, h - 16, 16, h - 42],
+    [w - 16, h - 16, w - 42, h - 16],
+    [w - 16, h - 16, w - 16, h - 42],
+  ];
+  for (const [x1, y1, x2, y2] of marks) {
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+}
+
+function drawKindArt(ctx: CanvasRenderingContext2D, project: Project, time: number, color: string) {
+  if (project.kind === "game") drawGameArt(ctx, time, color, project.id);
+  else if (project.kind === "music") drawMusicArt(ctx, time, color);
+  else if (project.kind === "model3d") drawModelArt(ctx, time, color);
+  else if (project.kind === "video") drawVideoArt(ctx, time, color);
+  else if (project.kind === "tool") drawToolArt(ctx, time, color);
+  else drawDocsArt(ctx, time, color);
+}
+
+function drawGameArt(ctx: CanvasRenderingContext2D, time: number, color: string, id: string) {
+  ctx.strokeStyle = "rgba(92, 225, 255, 0.28)";
+  ctx.lineWidth = 2;
+  for (let x = 40; x < 730; x += 36) {
+    ctx.beginPath();
+    ctx.moveTo(x, 28);
+    ctx.lineTo(x, 310);
+    ctx.stroke();
+  }
+  ctx.fillStyle = "rgba(4, 12, 24, 0.45)";
+  ctx.fillRect(40, 248, 688, 62);
+  const px = 80 + ((time * 90 + id.length * 24) % 520);
+  ctx.fillStyle = color;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 22;
+  ctx.fillRect(px, 188, 34, 52);
+  ctx.beginPath();
+  ctx.arc(560, 110 + Math.sin(time * 2.2) * 16, 18, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "#ffb020";
+  ctx.fillRect(150, 220, 24, 24);
+  ctx.fillRect(340, 168, 24, 24);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(px + 10, 200, 8, 8);
+}
+
+function drawMusicArt(ctx: CanvasRenderingContext2D, time: number, color: string) {
+  for (let i = 0; i < 32; i += 1) {
+    const amp = 28 + Math.abs(Math.sin(time * 4.2 + i * 0.42)) * 150;
+    ctx.fillStyle = i % 3 === 0 ? color : "#7af0ff";
+    ctx.fillRect(36 + i * 20, 168 - amp / 2, 12, amp);
+  }
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(680, 78, 34, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(680, 78, 10, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
+function drawModelArt(ctx: CanvasRenderingContext2D, time: number, color: string) {
+  ctx.save();
+  ctx.translate(384, 160);
+  ctx.rotate(time * 0.7);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(-78, -78, 156, 156);
+  ctx.strokeRect(-48, -48, 96, 96);
+  ctx.beginPath();
+  ctx.moveTo(-78, -78);
+  ctx.lineTo(-48, -48);
+  ctx.moveTo(78, -78);
+  ctx.lineTo(48, -48);
+  ctx.moveTo(-78, 78);
+  ctx.lineTo(-48, 48);
+  ctx.moveTo(78, 78);
+  ctx.lineTo(48, 48);
+  ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle = "#ffd27a";
+  ctx.beginPath();
+  ctx.arc(120, 78, 12, 0, Math.PI * 2);
+  ctx.arc(640, 230, 10, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawVideoArt(ctx: CanvasRenderingContext2D, time: number, color: string) {
+  for (let i = 0; i < 4; i += 1) {
+    ctx.strokeStyle = "rgba(255,255,255,0.45)";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(36 + i * 180, 42, 160, 108);
+    ctx.fillStyle = i === Math.floor(time) % 4 ? color : "rgba(255,255,255,0.12)";
+    ctx.fillRect(46 + i * 180, 52, 140, 88);
+  }
+  ctx.fillStyle = "rgba(255,255,255,0.2)";
+  ctx.fillRect(36, 190, 696, 14);
+  ctx.fillStyle = color;
+  ctx.fillRect(36, 190, (time * 90) % 696, 14);
+  ctx.fillStyle = "#ffb020";
+  ctx.fillRect(70, 230, 220, 22);
+  ctx.fillRect(330, 230, 120, 22);
+  ctx.fillStyle = "#7af0ff";
+  ctx.fillRect(480, 230, 160, 22);
+}
+
+function drawToolArt(ctx: CanvasRenderingContext2D, time: number, color: string) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 5; i += 1) {
+    const y = 52 + i * 52;
+    ctx.beginPath();
+    ctx.moveTo(48, y);
+    ctx.lineTo(280, y);
+    ctx.stroke();
+    ctx.fillStyle = i === Math.floor(time * 2) % 5 ? "#ffffff" : color;
+    ctx.fillRect(310, y - 12, 90 + ((i * 36 + time * 28) % 240), 24);
+  }
+}
+
+function drawDocsArt(ctx: CanvasRenderingContext2D, time: number, color: string) {
+  ctx.fillStyle = "rgba(255,255,255,0.1)";
+  ctx.fillRect(56, 36, 280, 270);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(56, 36, 280, 270);
+  for (let i = 0; i < 7; i += 1) {
+    ctx.fillStyle = i === Math.floor(time) % 7 ? "#ffffff" : "rgba(255,255,255,0.45)";
+    ctx.fillRect(84, 64 + i * 32, 210 - (i % 3) * 28, 12);
+  }
+  ctx.fillStyle = "rgba(154, 215, 255, 0.22)";
+  ctx.fillRect(380, 70, 300, 200);
+  ctx.strokeStyle = color;
+  ctx.strokeRect(380, 70, 300, 200);
+}
+
+function fit(value: string, max: number) {
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
 }
