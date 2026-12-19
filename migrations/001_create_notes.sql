@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS project_notes (
+  project_id TEXT PRIMARY KEY,
+  why TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
