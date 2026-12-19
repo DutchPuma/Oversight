@@ -15,7 +15,8 @@ export function ModelStage({ title, src }: { title: string; src?: string | null 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color("#050814");
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
-    camera.position.set(0, 1.1, 3.4);
+    camera.position.set(0, 0.35, 3.1);
+    camera.lookAt(0, 0.1, 0);
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(width, height);
     mount.appendChild(renderer.domElement);

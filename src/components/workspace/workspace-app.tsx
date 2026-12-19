@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { GameStage } from "@/components/workspace/game-stage";
 import { ModelStage } from "@/components/workspace/model-stage";
 import { MusicStage } from "@/components/workspace/music-stage";
@@ -43,6 +43,8 @@ export function WorkspaceApp() {
   const [statusDraft, setStatusDraft] = useState<ProjectStatus>("active");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveOk, setSaveOk] = useState(false);
+  const lookRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     let alive = true;
@@ -72,11 +74,32 @@ export function WorkspaceApp() {
 
   const selected = data?.projects.find((project) => project.id === selectedId) ?? null;
 
-  function selectProject(project: Project) {
+  function selectProject(project: Project, scrollToLook = true) {
     setSelectedId(project.id);
     setWhyDraft(project.whyHere);
     setStatusDraft(project.status);
     setSaveError(null);
+    setSaveOk(false);
+    if (scrollToLook && window.innerWidth < 1024) {
+      lookRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  function projectsFor(nextKind: "all" | ProjectKind, nextQuery: string) {
+    if (!data) return [];
+    return data.projects.filter((project) => {
+      const kindOk = nextKind === "all" || nextKind === "loose" ? nextKind !== "loose" : project.kind === nextKind;
+      const hay = `${project.name} ${project.purpose} ${project.whyHere} ${project.location}`.toLowerCase();
+      return kindOk && hay.includes(nextQuery.toLowerCase());
+    });
+  }
+
+  function keepSelectionVisible(nextKind: "all" | ProjectKind, nextQuery: string) {
+    const nextVisible = projectsFor(nextKind, nextQuery);
+    if (nextVisible.some((project) => project.id === selectedId)) return;
+    const first = nextVisible[0];
+    if (first) selectProject(first, false);
+    else setSelectedId(null);
   }
 
   const visible = useMemo(() => {
@@ -100,8 +123,10 @@ export function WorkspaceApp() {
     setSaving(false);
     if (!res.ok) {
       setSaveError("The note could not be saved.");
+      setSaveOk(false);
       return;
     }
+    setSaveOk(true);
     setData((current) => {
       if (!current) return current;
       return {
@@ -146,7 +171,11 @@ export function WorkspaceApp() {
         <div className="flex flex-col gap-2 md:items-end">
           <Input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              const next = event.target.value;
+              setQuery(next);
+              keepSelectionVisible(kind, next);
+            }}
             placeholder="Search games, masters, models…"
             className="w-full border-white/15 bg-white/5 text-white md:w-80"
           />
@@ -164,7 +193,10 @@ export function WorkspaceApp() {
             <button
               key={item.id}
               type="button"
-              onClick={() => setKind(item.id)}
+              onClick={() => {
+                setKind(item.id);
+                keepSelectionVisible(item.id, query);
+              }}
               className={`rounded-full border px-3 py-2 text-left text-sm transition ${
                 kind === item.id
                   ? "border-cyan-300/60 bg-cyan-300/15 text-cyan-100"
@@ -203,8 +235,10 @@ export function WorkspaceApp() {
           )}
         </section>
 
-        <aside className="deck-panel flex min-h-[60vh] flex-col gap-4 p-4">
-          {selected ? (
+        <aside ref={lookRef} className="deck-panel flex min-h-[60vh] flex-col gap-4 p-4">
+          {kind === "loose" ? (
+            <p className="text-white/70">Loose files are the inbox. Each row says what the file is and why it is still unfiled.</p>
+          ) : selected ? (
             <QuickLook
               project={selected}
               rootPaths={data.rootPaths}
@@ -212,7 +246,11 @@ export function WorkspaceApp() {
               statusDraft={statusDraft}
               saving={saving}
               saveError={saveError}
-              onWhy={setWhyDraft}
+              saveOk={saveOk}
+              onWhy={(value) => {
+                setWhyDraft(value);
+                setSaveOk(false);
+              }}
               onStatus={setStatusDraft}
               onSave={() => void saveNote()}
             />
@@ -251,6 +289,7 @@ function QuickLook({
   statusDraft,
   saving,
   saveError,
+  saveOk,
   onWhy,
   onStatus,
   onSave,
@@ -261,6 +300,7 @@ function QuickLook({
   statusDraft: ProjectStatus;
   saving: boolean;
   saveError: string | null;
+  saveOk: boolean;
   onWhy: (value: string) => void;
   onStatus: (value: ProjectStatus) => void;
   onSave: () => void;
@@ -304,6 +344,7 @@ function QuickLook({
           {saving ? "Saving…" : "Save note"}
         </Button>
         {saveError ? <p className="text-sm text-rose-300">{saveError}</p> : null}
+        {saveOk ? <p className="text-sm text-cyan-200">Note saved.</p> : null}
       </div>
 
       <div>
